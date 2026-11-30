@@ -339,7 +339,7 @@ async function main() {
   } catch (e) { console.warn(`  home recovery skipped: ${e.message}`); }
   const urls = [
     "", "competitions/", "nilstar/season-1/", "channels/", "featured/", "about/",
-    "contact/", "legal/privacy/", "legal/terms/", "legal/contest-notice/",
+    "contact/", "partners/", "legal/privacy/", "legal/terms/", "legal/contest-notice/",
   ];
   // vote is dev-only; prod excludes the page entirely, so it never enters its
   // sitemap. Athletes are listed below, only when athlete pages were built.

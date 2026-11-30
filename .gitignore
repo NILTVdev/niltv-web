@@ -43,9 +43,6 @@ __pycache__/
 /concepts-data.json
 /scripts/builders/network-brands.json
 /scripts/builders/_amb_files.json
-# the partners page carries private campaign figures: build-sections.py + promote.py
-# regenerate it from the private data folder before a dev deploy
-/partners/index.html
 # maintainer scripts copied in for a single run; never committed
 /scripts/_local_*
 

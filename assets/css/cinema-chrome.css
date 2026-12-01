@@ -179,6 +179,28 @@
 .account-sec .auth-toggle:hover{text-decoration:underline;}
 /* the section heading already names the field; keep the label for screen readers */
 .account-sec .auth-field.label-hidden > span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;}
+/* favorites: one group open at a time, chips toggle like the app's */
+.fav-body{display:flex;flex-direction:column;gap:8px;}
+.fav-group{display:flex;flex-direction:column;gap:8px;}
+.fav-head{
+  display:flex;align-items:center;gap:10px;width:100%;padding:11px 14px;border-radius:8px;cursor:pointer;
+  background:var(--surface);border:1px solid var(--border);color:var(--text);
+  font-family:'Inter',sans-serif;font-size:14px;font-weight:700;text-align:left;
+}
+.fav-head:hover{border-color:var(--gold);}
+.fav-title{flex:1;}
+.fav-count{color:var(--text-dim, var(--dim, #a8a8b3));font-weight:600;}
+.fav-head::after{content:"";width:7px;height:7px;border-right:2px solid var(--text-dim, var(--dim, #a8a8b3));border-bottom:2px solid var(--text-dim, var(--dim, #a8a8b3));transform:rotate(45deg);margin:-4px 2px 0;}
+.fav-head[aria-expanded="true"]::after{transform:rotate(-135deg);margin-top:4px;}
+.fav-chips{display:flex;flex-wrap:wrap;gap:8px;max-height:30vh;overflow-y:auto;padding:2px;}
+.fav-chips[hidden]{display:none;}
+.fav-chip{
+  padding:7px 13px;border-radius:999px;cursor:pointer;background:var(--surface);border:1px solid var(--border);
+  color:var(--text);font-family:'Inter',sans-serif;font-size:13px;font-weight:600;
+}
+.fav-chip:hover{border-color:var(--gold);}
+.fav-chip[aria-pressed="true"]{background:var(--gold);border-color:var(--gold);color:#0c0c10;}
+.fav-chip[aria-pressed="true"]::before{content:"✓ ";}
 .account-ok{margin:0;font-size:13px;font-weight:600;color:var(--gold-bright);}
 .account-ok:empty{display:none;}
 .account-delete{

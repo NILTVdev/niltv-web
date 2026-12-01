@@ -875,6 +875,7 @@ window.NILTV = (function () {
     box.appendChild(accountNameSection(function () { title.textContent = displayName(); }));
     box.appendChild(accountFollowingSection());
     box.appendChild(accountLikesSection());
+    box.appendChild(accountFavoritesSection());
     box.appendChild(accountEmailSection(sub));
     box.appendChild(accountPasswordSection());
     box.appendChild(accountEndSection());
@@ -1070,6 +1071,156 @@ window.NILTV = (function () {
           list.appendChild(row);
         });
       });
+    });
+    return sec;
+  }
+
+  /* Favorites: the same schools, sports and channels as the app's Favorites
+     settings (#7), saved with PUT /v1/me/favorites, which replaces all three
+     lists. Sports are the API's list minus multi-sport and none-visible. */
+  var FAVORITE_SPORTS = ["baseball", "basketball", "cheer-dance", "cross-country", "esports", "fencing",
+    "field-hockey", "football", "golf", "gymnastics", "ice-hockey", "lacrosse", "rowing", "soccer", "softball",
+    "swim-dive", "tennis", "track-field", "ultimate-frisbee", "volleyball", "wrestling"];
+  var SPORT_LABELS = { "cheer-dance": "Cheer & Dance", "swim-dive": "Swim & Dive", "track-field": "Track & Field" };
+  function sportLabel(s) {
+    return SPORT_LABELS[s] || s.split("-").map(function (w) { return w.charAt(0).toUpperCase() + w.slice(1); }).join(" ");
+  }
+
+  // Schools keep their first spelling; the API matches them ignoring case.
+  function uniqueSchools(list) {
+    var seen = {}, out = [];
+    list.forEach(function (s) {
+      s = String(s || "").trim();
+      var k = s.toLowerCase();
+      if (s && !seen[k]) { seen[k] = 1; out.push(s); }
+    });
+    return out;
+  }
+  function sameSet(a, b, fold) {
+    var f = function (x) { return fold ? String(x).toLowerCase() : x; };
+    var bb = b.map(f);
+    return a.length === b.length && a.every(function (x) { return bb.indexOf(f(x)) !== -1; });
+  }
+
+  function favoritesError(e) {
+    if (e && (e.status === 401 || e.message === "not signed in")) return "Your session has expired. Sign in again to manage favorites.";
+    if (e && e.status === 400) return "Some selections are no longer available. Review your choices and try again.";
+    return "Could not save your favorites. Check your connection and try again.";
+  }
+
+  function accountFavoritesSection() {
+    var sec = accountSection("Favorites");
+    sec.appendChild(el("p", "auth-sub", "Choose the schools, sports, and channels you want to see."));
+    var body = el("div", "fav-body");
+    body.appendChild(el("div", "search-hint", "Loading…"));
+    sec.appendChild(body);
+
+    var savedOf = function () {
+      var f = me.favorites || {};
+      return { schools: (f.schools || []).slice(), sports: (f.sports || []).slice(), channels: (f.channels || []).slice() };
+    };
+
+    Promise.all([
+      api("/v1/channels").catch(function () { return null; }),
+      api("/v1/profiles").catch(function () { return {}; }),
+    ]).then(function (res) {
+      body.textContent = "";
+      if (!res[0]) {
+        var e = el("div", "auth-error", "Could not load favorite options. Try again.");
+        var retry = el("button", "auth-toggle", "Retry");
+        retry.addEventListener("click", function () { sec.replaceWith(accountFavoritesSection()); });
+        body.appendChild(e); body.appendChild(retry);
+        return;
+      }
+      var channels = res[0].channels || [];
+      var active = channels.map(function (c) { return c.id; });
+      var saved = savedOf();
+      // a channel that's been retired can't be saved again, so it drops out
+      var dropped = saved.channels.some(function (id) { return active.indexOf(id) === -1; });
+      var draft = {
+        schools: uniqueSchools(saved.schools),
+        sports: saved.sports.filter(function (s) { return FAVORITE_SPORTS.indexOf(s) !== -1; }),
+        channels: saved.channels.filter(function (id) { return active.indexOf(id) !== -1; }),
+      };
+      var schools = uniqueSchools((res[1].profiles || []).map(function (p) { return p.school; }).concat(saved.schools))
+        .sort(function (a, b) { return a.localeCompare(b); });
+
+      var droppedNote = dropped ? el("p", "auth-sub", "Channels you picked that are no longer active will be removed when you save.") : null;
+      if (droppedNote) body.appendChild(droppedNote);
+
+      var btn = el("button", "btn btn-play auth-submit", "Save favorites");
+      var ok = accountOk(), err = el("div", "auth-error");
+      var groups = [];
+      var sync = function () {
+        var cur = savedOf();
+        btn.disabled = sameSet(draft.schools, cur.schools, true) && sameSet(draft.sports, cur.sports) &&
+                       sameSet(draft.channels, cur.channels);
+        groups.forEach(function (g) { g.count.textContent = draft[g.key].length; });
+      };
+
+      var group = function (key, title, options) {
+        var wrap = el("div", "fav-group");
+        var head = el("button", "fav-head");
+        head.type = "button";
+        head.setAttribute("aria-expanded", "false");
+        head.appendChild(el("span", "fav-title", title));
+        var count = el("span", "fav-count");
+        head.appendChild(count);
+        var chips = el("div", "fav-chips");
+        chips.hidden = true;
+        head.addEventListener("click", function () {
+          var open = chips.hidden;
+          groups.forEach(function (g) { g.chips.hidden = true; g.head.setAttribute("aria-expanded", "false"); });
+          chips.hidden = !open;
+          head.setAttribute("aria-expanded", String(open));
+        });
+        if (!options.length) chips.appendChild(el("p", "auth-sub", "No options available."));
+        options.forEach(function (o) {
+          var chip = el("button", "fav-chip", o.label);
+          chip.type = "button";
+          var on = function () {
+            return key === "schools"
+              ? draft.schools.some(function (s) { return s.toLowerCase() === o.value.toLowerCase(); })
+              : draft[key].indexOf(o.value) !== -1;
+          };
+          var paint = function () { chip.setAttribute("aria-pressed", String(on())); };
+          chip.addEventListener("click", function () {
+            draft[key] = on()
+              ? draft[key].filter(function (v) { return String(v).toLowerCase() !== o.value.toLowerCase(); })
+              : draft[key].concat([o.value]);
+            paint();
+            ok.textContent = ""; err.textContent = "";
+            sync();
+          });
+          paint();
+          chips.appendChild(chip);
+        });
+        wrap.appendChild(head); wrap.appendChild(chips);
+        groups.push({ key: key, head: head, chips: chips, count: count });
+        return wrap;
+      };
+
+      body.appendChild(group("schools", "Schools", schools.map(function (s) { return { value: s, label: s }; })));
+      body.appendChild(group("sports", "Sports", FAVORITE_SPORTS.map(function (s) { return { value: s, label: sportLabel(s) }; })));
+      body.appendChild(group("channels", "Channels", channels.map(function (c) { return { value: c.id, label: c.name }; })));
+
+      btn.addEventListener("click", function () {
+        var payload = { schools: uniqueSchools(draft.schools), sports: draft.sports.slice(), channels: draft.channels.slice() };
+        err.textContent = ""; ok.textContent = "";
+        btn.disabled = true;
+        api("/v1/me/favorites", { method: "PUT", auth: true, body: payload }).then(function (res) {
+          me.favorites = (res && res.favorites) || payload;
+          ok.textContent = "Favorites saved.";
+          if (droppedNote) { droppedNote.remove(); droppedNote = null; }
+          sync();
+        }, function (e) {
+          err.textContent = favoritesError(e);
+          sync();
+        });
+      });
+      // a retired channel already differs from the saved list, so Save starts enabled
+      sync();
+      body.appendChild(btn); body.appendChild(ok); body.appendChild(err);
     });
     return sec;
   }

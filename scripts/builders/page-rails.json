@@ -1,0 +1,39 @@
+{
+  "_about": "Which rails the homepage and Featured page show, and how the live ones are filled. build-sections.py and refresh_rails.py both read this file through page_rails.py. The rails' video lists stay where they are: category and themed rails in themed_rails.py, hand-picked lists in pinned-lists.json.",
+  "home": {
+    "_notes": "categoryRails: the Timeless Category rails to fill (keys in themed_rails.py). Earlier ones claim a shared clip first, and the first one that shows is gold. Where each sits on the page is set by its AUTORAIL:theme-<key> marker in cinema-template.html, so a new key also needs a marker there. A category rail with fewer than categoryMinCards cards stays hidden until it fills. heroSeriesIds: the hero billboard's series clips, which no rail below repeats. trendingFallback: used only when the pinned Trending list in pinned-lists.json is empty.",
+    "categoryRails": ["cat-music", "cat-romance", "cat-competitions", "cat-comedy", "cat-food", "cat-style", "cat-home", "cat-games", "cat-storytelling", "cat-transformations", "cat-relationships", "cat-bts", "cat-community"],
+    "categoryMinCards": 8,
+    "heroSeriesIds": [
+      "tbtv-DVbUNKQERl1", "tbtv-DVxAxL8DyCo", "tbtv-DWZwBSNhS6R", "tbtv-DWuADuEkdY5", "tbtv-DX9pD_jRvG4",
+      "tbtv-DXFbRbEAdKJ", "tbtv-DXPYxm2EbyW", "tbtv-DXFxLkBk08Q", "tbtv-DXKNvGdDh5n", "tbtv-DT_OGfyE3tJ",
+      "tbtv-DU60ehtE-DU", "tbtv-DUHPUPxE12I", "tbtv-DUWYUkJkx2m", "tbtv-DUjI-QsE3ZH", "tbtv-DVY-U_sE754",
+      "ig-17908049181280440", "c-meet-freshman", "tbtv-DYkyFXvSDjT", "tbtv-DXXadIQk-Ti", "ig-17942549967185006",
+      "tbtv-DW4wt_Ykx1v", "tbtv-DWnGV6FkphB", "tbtv-DU_bYSkkv3p", "tbtv-DU1etbuETV7"
+    ],
+    "trendingFallback": {"count": 9, "justAddedDays": 7}
+  },
+  "featured": {
+    "hero": {"id": "ig-17961794499169577", "kicker": "Our Athletes", "title": "Missing Zoey Zubich already"},
+    "newThisWeek": {
+      "_notes": "The newest clips on the network, then recent clips spread across channels. The spread looks back spreadDays with at most spreadPerChannel per channel, then loosens until it fills. On deploy, refresh_rails.py refills the rail the same way and keeps the current cards if it would have fewer than minCards. The first card gets 'Just Added' if it is at most justAddedDays old. editorsPicks follow the live cards in a full page build; a deploy refresh replaces the whole rail with live cards.",
+      "newest": 10,
+      "spread": 8,
+      "spreadDays": 21,
+      "spreadPerChannel": 2,
+      "minCards": 8,
+      "justAddedDays": 7,
+      "editorsPicks": [
+        {"id": "ig-17961794499169577", "channel": "NIL TV", "title": "Missing Zoey Zubich already", "duration": "0:05", "tag": "Just Added"},
+        {"id": "ig-18275620366295532", "channel": "Dore City TV", "title": "Back up and at em in less than a month", "duration": "0:28"},
+        {"id": "ig-18004077713755504", "channel": "Chapel Hill TV", "title": "Always in a silly goofy mood", "duration": "0:14"},
+        {"id": "tbtv-DYkgWILp9ga", "channel": "TrueBlue TV", "title": "Who doesn't love a good long toss?", "duration": "0:44"},
+        {"id": "ig-18109119643888008", "channel": "College Station TV", "title": "Get ready with Salt and Peppa", "duration": "0:23"},
+        {"id": "tbtv-DYmqvT-vf5k", "channel": "TrueBlue TV", "title": "All about who you share these moments with", "duration": "0:28"},
+        {"id": "ig-17902243089530973", "channel": "Dore City TV", "title": "We did it - first game coming soon", "duration": "0:29"},
+        {"id": "ig-18090211613394406", "channel": "NIL TV", "title": "Got told my room was boring - so I decorated", "duration": "0:15"}
+      ]
+    },
+    "themedRails": ["mediaday", "gearhaul", "ditl"]
+  }
+}

@@ -20,7 +20,8 @@
 # PROD PIPELINE: the tree stays dev-flavored; prod deploys stage a copy,
 # regenerate watch/channel pages + sitemap/robots/llms against the PROD API,
 # sweep every baked dev reference to the prod CDN + niltv.com, swap in the
-# prod config.js, prune the dev-only pages (vote, athletes, partners), and
+# prod config.js, prune the dev-only pages (vote, partners, hub), build the
+# published athlete pages when the publish set is available, and
 # guard that zero dev references ship.
 param(
   [ValidateSet("dev","prod")][Alias("Branch")][string]$Env = "dev",
@@ -77,11 +78,12 @@ $prodClient = "866nashv1brjs96apc17r1gfa"
 $zip = Join-Path $tmpDir "niltv-web-deploy-$Env-$PID.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }
 
-# Shared page set. Prod additionally excludes vote/athletes/partners (dev-only).
+# Shared page set. Prod additionally excludes vote/partners/hub (dev-only); athletes
+# ship to prod only as the published set (see the athlete step below).
 # concepts/ is an ignored scratch dir: dev ships it only when present.
 $pages = @("index.html","not-found.html","sitemap.xml","robots.txt","llms.txt","build.json","assets",
            "channels","featured","about","watch","legal","nilstar","competitions",
-           "payouts","contact","favicon.ico","athlete-signup","payments","communitystar")
+           "payouts","contact","favicon.ico","athlete-signup","payments")
 
 if ($Env -eq "prod") {
   # ---- guards: a prod artifact must be reproducible from the RELEASE branch.
@@ -114,6 +116,37 @@ if ($Env -eq "prod") {
   # the generator needs the scripts (chrome template included) beside the pages
   Copy-Tree (Join-Path $src "scripts") (Join-Path $stage "scripts")
 
+  # ---- live rails: Featured "New This Week" and the /channels/ channel
+  # rails follow the PROD library. Only the cards inside those rails change;
+  # an unreadable API leaves them as committed. Exit 1 = a rail is missing
+  # from its page.
+  python (Join-Path $stage "scripts/builders/refresh_rails.py") $stage --api $prodCdn
+  if ($LASTEXITCODE -ne 0) { Write-Error "prod rail refresh failed: a live rail is missing from its page"; exit 1 }
+
+  # ---- athlete pages: the published set only ----
+  # Athlete records and photos never enter this repo. The Deploy Prod workflow
+  # syncs the publish set (published athletes only) from a private S3 folder
+  # into NILTV_PRIVATE_DATA; the builder then applies its publish gate. With no
+  # publish set, or nothing published, athletes stay off prod: no pages, no
+  # directory, and the sweep cuts the nav link. Runs before build-pages.mjs so
+  # the sitemap lists the pages.
+  $athletes = "off"
+  $priv = $env:NILTV_PRIVATE_DATA
+  if ($priv -and (Test-Path (Join-Path $priv "athletes/_data/athletes.json"))) {
+    New-Item -ItemType Directory -Path (Join-Path $stage "athletes") -Force | Out-Null
+    Copy-Item (Join-Path $src "athletes/index.html") (Join-Path $stage "athletes/index.html")
+    $env:NILTV_ATHLETES_REVIEW = "0"
+    python (Join-Path $stage "scripts/builders/build-athletes.py") --require
+    $ab = $LASTEXITCODE
+    Remove-Item Env:NILTV_ATHLETES_REVIEW -ErrorAction SilentlyContinue
+    if ($ab -ne 0) { Write-Error "prod athlete build failed"; exit 1 }
+    $built = @(Get-ChildItem (Join-Path $stage "athletes") -Directory).Count
+    if ($built -gt 0) { $athletes = "on" } else { [IO.Directory]::Delete((Join-Path $stage "athletes"), $true) }
+    Write-Host "athlete pages: $built published"
+  } else {
+    Write-Host "athlete pages: no publish set (NILTV_PRIVATE_DATA unset) - athletes stay off prod"
+  }
+
   # ---- regenerate against the PROD API, prod identity ----
   Write-Host "Generating pages from the PROD API..."
   $env:NILTV_ENV = "prod"; $env:NILTV_API = $prodCdn; $env:NILTV_ORIGIN = $prodOrigin
@@ -125,7 +158,7 @@ if ($Env -eq "prod") {
 
   # ---- sweep every baked dev reference to the prod identity ----
   $fills = if ($ProdFills) { "on" } else { "off" }
-  python (Join-Path $stage "scripts/deploy-sweep.py") $stage $prodOrigin $prodCdn --fills $fills
+  python (Join-Path $stage "scripts/deploy-sweep.py") $stage $prodOrigin $prodCdn --fills $fills --athletes $athletes
   if ($LASTEXITCODE -ne 0) { Write-Error "prod sweep failed its guard"; exit 1 }
 
   # ---- prod runtime config ----
@@ -158,8 +191,10 @@ window.NILTV_CONFIG = {
     Write-Host "prod check passed (commit $sha): staged, generated, swept, 63 marquee cards, zero dev references. Nothing uploaded."
     exit 0
   }
-  New-Zip $zip $stage ($pages + @("config.js"))
-  Write-Host "Zipped $((Get-Item $zip).Length) bytes for 'prod' (commit $sha)"
+  $prodItems = $pages + @("config.js")
+  if ($athletes -eq "on") { $prodItems += "athletes" }
+  New-Zip $zip $stage $prodItems
+  Write-Host "Zipped $((Get-Item $zip).Length) bytes for 'prod' (commit $sha, athletes $athletes)"
 } else {
   # ---- dev: the tree IS the artifact ----
   # One dev deploy per tree at a time: parallel runs rebuild the same
@@ -181,7 +216,16 @@ window.NILTV_CONFIG = {
   if ($gen -ne 0) { Write-Error "page generation failed"; exit 1 }
   $chmq = (Select-String -Path (Join-Path $src "channels/index.html") -Pattern 'class="chmq-card"' -AllMatches).Matches.Count
   if ($chmq -ne 63) { Write-Error "channels/index.html has $chmq chmq-card imgs (expected 63) - stale copy, aborting"; exit 1 }
-  if ($Check) { Write-Host "dev check passed (commit $sha): pages generated, 63 marquee cards. Athlete build skipped (private data)."; exit 0 }
+  # ---- live rails (see the prod step): refreshed in the tree for the zip,
+  # then the committed bytes are put back so a deploy never leaves the
+  # tracked pages modified.
+  $railPages = @("featured/index.html", "channels/index.html")
+  $railSaved = @{}
+  foreach ($p in $railPages) { $railSaved[$p] = [IO.File]::ReadAllBytes((Join-Path $src $p)) }
+  function Restore-RailPages { foreach ($p in $railSaved.Keys) { [IO.File]::WriteAllBytes((Join-Path $src $p), $railSaved[$p]) } }
+  python (Join-Path $src "scripts/builders/refresh_rails.py") $src
+  if ($LASTEXITCODE -ne 0) { Restore-RailPages; Write-Error "dev rail refresh failed: a live rail is missing from its page"; exit 1 }
+  if ($Check) { Restore-RailPages; Write-Host "dev check passed (commit $sha): pages generated, rails refreshed, 63 marquee cards. Athlete build skipped (private data)."; exit 0 }
   # athlete pages are generated from the PRIVATE data folder (never in git):
   # regenerate them so the dev artifact carries the current records + photos.
   # --require makes a missing private folder a hard failure.
@@ -190,12 +234,14 @@ window.NILTV_CONFIG = {
   if (-not $env:NILTV_ATHLETES_REVIEW) { $env:NILTV_ATHLETES_REVIEW = "1" }
   Write-Host "Building athlete pages from private data (review mode: $env:NILTV_ATHLETES_REVIEW)..."
   python (Join-Path $src "scripts/builders/build-athletes.py") --require
-  if ($LASTEXITCODE -ne 0) { Write-Error "dev deploy refused: athlete pages could not be built. The private data folder is missing - set NILTV_PRIVATE_DATA or create ../private-data/niltv-web beside the repo (see DEVELOPING.md)."; exit 1 }
-  # athlete-signup, payments and communitystar ship to prod too (they are in
-  # $pages); the dev tree just adds the dev-only pages here.
-  $items = $pages + @("config.js","vote","athletes","partners")
+  if ($LASTEXITCODE -ne 0) { Restore-RailPages; Write-Error "dev deploy refused: athlete pages could not be built. The private data folder is missing - set NILTV_PRIVATE_DATA or create ../private-data/niltv-web beside the repo (see DEVELOPING.md)."; exit 1 }
+  # athlete-signup and payments ship to prod too (they are in $pages); the
+  # dev tree adds the dev-only pages here. communitystar is paused until 2027,
+  # so it stays on dev and niltv.com answers 404 for it.
+  $items = $pages + @("config.js","vote","athletes","partners","communitystar","hub")
   if (Test-Path (Join-Path $src "concepts")) { $items += "concepts" }   # drafts copied in from the private folder, never committed
   New-Zip $zip $src $items
+  Restore-RailPages
   Write-Host "Zipped $((Get-Item $zip).Length) bytes for 'dev' (commit $sha)"
 }
 

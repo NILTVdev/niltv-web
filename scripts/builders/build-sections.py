@@ -17,7 +17,6 @@ DEV = ""
 # Used on /partners/ (with stat tiles) and /about/ (title + slider).
 import network_brands as _nb
 _NB = _nb.load()
-HOST = CDN + "/video/ig-18080096294690324"
 BELLA = CDN + "/video/ig-18106275875112509"
 
 # head/tail split happens after refresh_home() below (live rails first)
@@ -195,7 +194,6 @@ def watch_btn(vid, kicker, title, gold=True, label="Watch"):
           %s
         </a>''' % (cls, vid, CDN, vid, CDN, vid, kicker, title, label)
 
-GOLD_BTN = '        <a class="btn btn-gold" href="%s">%s</a>'
 GHOST_BTN = '        <a class="btn btn-ghost" href="%s">%s</a>'
 
 def page(slug, name, hero, main_sections, nav_label=None, nav_slug=None, main_cls=""):
@@ -319,6 +317,10 @@ import os as _os
 _tns = {}
 exec(io.open(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "themed_rails.py"), encoding="utf-8").read(), _tns)
 THEMED, HOME_THEMED, FEAT_THEMED = _tns["THEMED"], _tns["HOME_CATEGORIES"], _tns["FEAT_THEMED"]
+# Trending, Sponsored and The Auditions are hand-picked lists in
+# pinned-lists.json (see pinned_lists.py).
+import pinned_lists as _pinned
+_PINNED = _pinned.load()
 RAIL_FLOOR = 8   # an editorial carousel never shows with fewer cells
 def themed_shelf(key, gold=False, exclude=None, floor=0):
     # exclude: canonical ids already claimed by earlier rails on the same
@@ -458,14 +460,14 @@ def refresh_home():
     # Trending rail claims next, and The Feed backfills around all of them -
     # a homepage scroller never sees the same video twice.
     used = set(SERIES_IDS)
-    used |= {_canon(v) for v, _, _ in _tns["SPONSORED"]}
+    used |= {_canon(v) for v, _, _ in _PINNED["sponsored"]}
     for _k in HOME_THEMED:
         used |= {_canon(v) for v, _, _ in THEMED[_k][2]}
     # Trending on NIL TV is PINNED: the fixed most-viewed lineup
-    # from themed_rails.TRENDING_PINNED renders verbatim, in order. Empty the
+    # from pinned-lists.json (trending) renders verbatim, in order. Empty the
     # list to fall back to the live recency feed. The pinned ids join `used`
     # so no later rail can dupe them.
-    pinned = _tns.get("TRENDING_PINNED", [])
+    pinned = _PINNED["trending"]
     if pinned:
         used |= {_canon(v) for v, _, _ in pinned}
         reel_html = "\n".join(reel_cell(v, c, tt) for v, c, tt in pinned)
@@ -486,7 +488,7 @@ def refresh_home():
     _fin_html = shelf("NIL Singing Star Season 1", "", list(sing_cells), see="/competitions/")
     t = _re.sub(r"<!-- AUTORAIL:finalists -->.*?<!-- /AUTORAIL:finalists -->",
                 (lambda h2: lambda m: "<!-- AUTORAIL:finalists -->\n" + h2 + "\n<!-- /AUTORAIL:finalists -->")(_fin_html), t, flags=_re.S)
-    _sp_cells = [reel_cell(v, br, tt, label=br) for v, br, tt in _tns["SPONSORED"]]
+    _sp_cells = [reel_cell(v, br, tt, label=br) for v, br, tt in _PINNED["sponsored"]]
     _sp_html = shelf("Sponsored Content", "", _sp_cells)
     t = _re.sub(r"<!-- AUTORAIL:sponsored -->.*?<!-- /AUTORAIL:sponsored -->",
                 (lambda h2: lambda m: "<!-- AUTORAIL:sponsored -->\n" + h2 + "\n<!-- /AUTORAIL:sponsored -->")(_sp_html), t, flags=_re.S)
@@ -547,7 +549,6 @@ def event_tile(name, href, logo, lcls, dates, state, line, cta, live):
         <span class="ev-meta">%s<b>%s</b></span>
       </span>
     </a>''' % (" live" if live else "", href, name, state, state, lcls, logo, name, line, dates, cta)
-event_cells = [event_tile(*e) for e in EVENTS]
 print("events: " + ", ".join("%s=%s" % (e[0], e[5]) for e in EVENTS))
 
 # Event JSON-LD (SEO guidance): machine-readable dates for each EVENTS entry.
@@ -568,40 +569,9 @@ EVENT_LD = "\n".join(
 
 
 
-# Entry-window AUDITIONS: the athletes' original collab-post auditions,
-# newest first. Every NIL Star repost is a distinct edit of different
-# footage, so an original here is never a dupe of a Season 1 shelf card.
-AUDITION_IDS = [
-    ("ig-18539419810078105", "College Athletes: post your next carpool karaoke to win $10,000"),
-    ("ig-17919562527182213", "Caden Redmond - Defiance College Football"),
-    ("ig-17897946027496513", "Madison Walcott - Assumption Field Hockey"),
-    ("ig-18180934726405773", "Abby Cunningham - Fight For Me (Heathers)"),
-    ("ig-18094567163165109", "Robin Kucler - Cups (Wake Forest XC)"),
-    ("ig-18113933899902354", "Noah Sentnor - Colorado Ultimate Frisbee"),
-    ("ig-17884755516665461", "Teddy Tolbert - Die on This Hill"),
-    ("ig-17918818842181668", "Tatyana Green - Eastern Michigan Track"),
-    ("ig-18085619087451279", "I Miss the Mountains - Next to Normal"),
-    ("ig-18158019676419817", "An Original Song For Every Athlete"),
-    ("ig-17884869510414822", "Savannah Breitwiser - Audition Cover"),
-    ("ig-18066609356375167", "Violet Hewett - Duke Track"),
-    ("ig-17959556736138023", "Jersey Giant - Sam Barber Cover"),
-    # ---- finalist ORIGINALS: the athletes' own full auditions,
-    # appended at the back because the finalists are already featured in the
-    # Season 1 shelf above (their NIL Star edits - different footage). Top 20
-    # announcement order, trimmed to keep the rail at the 24-card cap.
-    # Originals with no playable media are left out.
-    ("ig-18166221412439513", "Taylee Chirrick, Montana State Basketball"),
-    ("ig-18025761827840117", "Anna and Tom Lardner, Middlebury and Bowdoin"),
-    ("ig-18085637768097206", "Charlie Moore, Colby Ice Hockey"),
-    ("ig-18112296895940804", "Kayliah Love, DePaul Track and Field"),
-    ("ig-17959643186965122", "Jasmine Connor, American University Lacrosse"),
-    ("ig-18120209332665246", "Aleithia Wilson, Wheeling Volleyball"),
-    ("ig-18114673171680811", "Keagan Cunningham, TCU Football"),
-    ("ig-18132846328607840", "Zander Vasquez, UC San Diego Fencing"),
-    ("ig-17863728654632876", "Keely Eslinger, Liberty Soccer"),
-    ("ig-17851262943695464", "Eliana Geva, Temple Fencing"),
-    ("ig-18594161446025211", "Jaylin Lott, Thomas Jefferson Volleyball"),
-]
+# Entry-window AUDITIONS, then the finalists' original auditions: both
+# hand-picked lists in pinned-lists.json (its "_notes" say why the order).
+AUDITION_IDS = _PINNED["auditions"] + _PINNED["finalist_originals"]
 audition_cells = [reel_cell(v, "NIL Star", t) for v, t in AUDITION_IDS]
 
 # Nav label + slug: "Competitions"; /nilstar/ 301s here.
@@ -621,55 +591,6 @@ page("competitions", "Competitions",
      EVENT_LD])
 
 # ================= CHANNELS =================
-chan_tiles = "\n".join('''    <a class="chan-tile" href="#">
-      <img src="%s/assets/img/%s" alt="%s">
-    </a>''' % (DEV, f, a) for f, a in [
-    ("chan3/trueblue.webp","TrueBlue TV"),("chan3/dorecity.webp","Dore City TV"),
-    ("chan3/chapelhill.webp","Chapel Hill TV"),("chan3/starkville.webp","Starkville TV"),
-    ("chan3/collegestation.webp","College Station TV"),("chan3/brazos.webp","Brazos TV"),
-    ("chan3/goldendome.webp","Golden Dome TV"),("chan3/redpack.webp","Red Pack TV"),
-    ("chan3/saltcity.webp","Salt City TV"),("chan3/goldsalem2.webp","Gold Salem TV")])
-tb_cells = [reel_cell(v, "TrueBlue TV", t, tag=("New Episode" if n == 0 else None)) for n, (v, t) in enumerate([
-    ("tbtv-DYVOnP7Py68","Back like we never left on our home field"),
-    ("tbtv-DYP2awaucJT","Back at it in the hometown"),
-    ("tbtv-DYIsojsRHTH","Fired up"),
-    ("tbtv-DYC4tKNutMb","When life gives you sunglasses"),
-    ("tbtv-DXkTqkekUps","Nothing better than a rivalry win"),
-    ("tbtv-DXhqNZtk_eT","Ideal game conditions"),
-    ("tbtv-DY-qu5Ez4PC","Balancing classes, training and everything in between"),
-    ("tbtv-DYfPCxLCZf1","Swinging into championship week")])]
-more_campus = [
-    reel_cell("ig-18091748873389340", "Chapel Hill TV", "Shoutout to 30witdachalk &amp; jumpman23", "3:00", "New Episode"),
-    reel_cell("ig-18129644020643497", "Chapel Hill TV", "She touched the line gate in time lapse form", "0:29"),
-    reel_cell("ig-18004077713755504", "Chapel Hill TV", "Always in a silly goofy mood", "0:14"),
-    reel_cell("ig-18108576370921903", "Starkville TV", "Me literally googling: is it normal that my ankles..."),
-    reel_cell("ig-18106682875737198", "Starkville TV", "Good luck to everyone racing this weekend"),
-    reel_cell("ig-17880741309441315", "Starkville TV", "Embrassinggggg"),
-    reel_cell("ig-18109119643888008", "College Station TV", "Get ready w salt &amp; peppa", tag="New Channel"),
-]
-niltv_cells = [
-    reel_cell("ig-18138746563511713", "NIL TV", "Season opener baby"),
-    reel_cell("tbtv-DYkgWILp9ga", "TrueBlue TV", "Who doesn't love a good long toss?", "0:44"),
-    reel_cell("ig-18109119643888008", "College Station TV", "Get ready with Salt and Peppa", "0:23"),
-
-    reel_cell("ig-18090211613394406", "NIL TV", "Got told my room was boring - so I decorated", "0:15"),
-    reel_cell("ig-18106955224869294", "NIL TV", "I love my grass and this trend"),
-]
-nilstar_cells = [
-    reel_cell("ig-18106275875112509", "NIL Star", "Your first ever NIL Star: Bella Calvanese", "0:24", "Champion"),
-    reel_cell("ig-18032459951649287", "NIL Star", "Finalist - Taylee Chirrick", "0:32"),
-    reel_cell("ig-18105514307111514", "NIL Star", "Finalist - Kali Boychuk"),
-    reel_cell("ig-18148933864451059", "NIL Star", "Finalist - Kayliah Love"),
-    reel_cell("ig-17968578101935272", "NIL Star", "Finalist - Jasmine Connor"),
-    reel_cell("ig-17879255838614337", "NIL Star", "Finalist - Aleithia Wilson"),
-]
-dore_cells = [
-    reel_cell("ig-17908049181280440", "Dore City TV", "From our first episode with Grace Hasselbeck", "0:28", "New Episode"),
-    reel_cell("ig-18275620366295532", "Dore City TV", "Back up and at em in less than a month", "0:28"),
-    reel_cell("ig-17902243089530973", "Dore City TV", "We did it - first game coming soon", "0:29"),
-    reel_cell("ig-18121260613806693", "Dore City TV", "4 days till preseason", "2:14"),
-    reel_cell("ig-17909147277446918", "Dore City TV", "Seasons here", "0:07"),
-]
 # School per channel comes from the brand-account registry's `campus`
 # field, not guesses. Caption follows the "School NIL Student Athletes"
 # naming rule.
@@ -812,33 +733,29 @@ channels_head = '''<section class="hero hero-sm" id="hero" style="min-height:0">
 .chmq-slide .hero-copy{order:2;padding-top:10px}
 }
 </style></section>'''
+# Channel rails come from channels-hub.json (order and logos) plus the API's
+# channel list (names and schools); see channels_hub.py.
+import channels_hub as _hub
+_HUB = _hub.load()
+# A failed or empty channel list stops the build rather than writing a
+# /channels/ page with no rails; nothing downstream would catch that.
+try:
+    _api_chans = _json.load(_rq.urlopen(CDN + "/v1/channels", timeout=20))["channels"]
+except Exception as e:
+    raise SystemExit("channels hub: /v1/channels failed (%s); not writing /channels/ without rails" % e)
+_hub_rails = [shelf(nm, "", cells, gold=(i == 0), see="/channels/" + cid[3:] + "/", logo=slug)
+     for i, (cid, nm, slug, cells) in enumerate(
+         (cid, nm, slug, channel_cells(cid, _HUB["count"], nm))
+         for cid, nm, slug in _hub.hub_channels(_api_chans, _HUB))
+     if len(cells) >= _HUB["minVideos"]]
+if not _hub_rails:
+    raise SystemExit("channels hub: no channel has %d or more videos; not writing /channels/ without rails" % _HUB["minVideos"])
 page("channels", "Channels",
     channels_head,
     [shelf("Local Channels", "", [wall_cells], rail_cls=" rail-tight rail-chlocal", title_cls=" shelf-title--local")] +
-    [shelf(nm, "", cells, gold=(i == 0), see="/channels/" + cid[3:] + "/", logo=slug)
-     for i, (cid, nm, sub, slug, cells) in enumerate(
-         (cid, nm, sub, slug, channel_cells(cid, n, nm)) for cid, nm, sub, slug, n in [
-             ("ch-truebluetv", "TrueBlue TV", "Duke&rsquo;s NIL Student Athletes", "trueblue", 12),
-             ("ch-dorecitytv", "Dore City TV", "Vanderbilt&rsquo;s NIL Student Athletes", "dorecity", 12),
-             ("ch-chapelhilltv", "Chapel Hill TV", "North Carolina&rsquo;s NIL Student Athletes", "chapelhill", 12),
-             ("ch-starkvilletv", "Starkville TV", "Mississippi State&rsquo;s NIL Student Athletes", "starkville", 12),
-             ("ch-collegestationtv", "College Station TV", "Texas A&amp;M&rsquo;s NIL Student Athletes", "collegestation", 12),
-             ("ch-brazostv", "Brazos TV", "Baylor&rsquo;s NIL Student Athletes", "brazos", 12),
-             ("ch-goldendometv", "Golden Dome TV", "Notre Dame&rsquo;s NIL Student Athletes", "goldendome", 12),
-             ("ch-redpacktv", "Red Pack TV", "NC State&rsquo;s NIL Student Athletes", "redpack", 12),
-             ("ch-saltcitytv", "Salt City TV", "Syracuse&rsquo;s NIL Student Athletes", "saltcity", 12),
-             ("ch-goldsalemtv", "Gold Salem TV", "Wake Forest&rsquo;s NIL Student Athletes", None, 12),
-         ]) if len(cells) >= 7])
+    _hub_rails)
 
 # ================= FEATURED =================
-trend = [
-    wide_card(CDN+"/video/tbtv-DYkyFXvSDjT/poster.jpg", "TrueBlue TV", "Bringing the NIL conversation to the forefront", "New Episode", pos="50% 25%"),
-    wide_card(CDN+"/video/ig-18138746563511713/poster.jpg", "NIL TV", "Season opener baby"),
-    wide_card(CDN+"/video/tbtv-DY-qu5Ez4PC/poster.jpg", "TrueBlue TV", "Balancing classes, training and everything in between"),
-    wide_card(CDN+"/video/ig-18087898862367539/poster.jpg", "Dore City TV", "Vandy soccer is back", "New Episode"),
-    wide_card(CDN+"/video/ig-18129644020643497/poster.jpg", "Chapel Hill TV", "She touched the line gate in time lapse form"),
-    wide_card(CDN+"/video/tbtv-DYfPCxLCZf1/poster.jpg", "TrueBlue TV", "Swinging into championship week"),
-]
 reels = [
     reel_cell("ig-17961794499169577", "NIL TV", "Missing Zoey Zubich already", "0:05", "Just Added"),
 
@@ -852,53 +769,6 @@ reels = [
     reel_cell("ig-17902243089530973", "Dore City TV", "We did it - first game coming soon", "0:29"),
     reel_cell("ig-18090211613394406", "NIL TV", "Got told my room was boring - so I decorated", "0:15"),
 ]
-nilstar_cells = list(sing_cells)  # the complete Season 1 field
-campus = [
-    reel_cell("ig-18275620366295532", "Dore City TV", "Back up and at em in less than a month", "0:28"),
-    reel_cell("ig-17909147277446918", "Dore City TV", "Seasons here", "0:07"),
-    reel_cell("ig-18004077713755504", "Chapel Hill TV", "Always in a silly goofy mood", "0:14"),
-    reel_cell("ig-18129644020643497", "Chapel Hill TV", "She touched the line gate in time lapse form", "0:29"),
-    reel_cell("ig-18108576370921903", "Starkville TV", "Me literally googling: is it normal that my ankles..."),
-    reel_cell("ig-18106682875737198", "Starkville TV", "Good luck to everyone racing this weekend"),
-    reel_cell("ig-17880741309441315", "Starkville TV", "Embrassinggggg"),
-    reel_cell("ig-18121260613806693", "Dore City TV", "4 days till preseason", "2:14"),
-]
-# ---- Spotlight: Athlete Video of the Week + Featured Athlete of the Week.
-# VIDEO_OF_WEEK pins a content id; None = the newest
-# athlete reel on the network at build time. The featured athlete is a
-# profile-page athlete (consent on file).
-VIDEO_OF_WEEK = None
-_vow = next((it for it in network_latest(20) if it["id"] == VIDEO_OF_WEEK), None) if VIDEO_OF_WEEK else network_latest(1)[0]
-spotlight = """<section class="shelf" id="spotlight">
-  <div class="shelf-head">
-    <h2 class="shelf-title gold">This Week on NIL TV</h2>
-    <span class="shelf-sub">Athlete produced content. One video, one athlete, every week.</span>
-  </div>
-  <div class="spot-grid">
-    <div class="spot">
-""" + item_cell(_vow, chan=_vow.get("_chan")) + """
-      <div class="spot-tx">
-        <span class="spot-k">Athlete Video of the Week</span>
-        <h3>""" + clean_title(_vow.get("title")) + """</h3>
-        <p>""" + (_vow.get("_chan") or "NIL TV") + """. Produced by the athlete, streaming on the network.</p>
-        <a class="btn btn-gold" href="/watch/""" + _vow["id"] + """/">Watch</a>
-      </div>
-    </div>
-    <div class="spot">
-    <a class="athf-card" href="/athletes/emily-cole/">
-      <img src="/athletes/emily-cole/portrait.jpg" loading="lazy" decoding="async" alt="Emily Cole">
-      <span class="nm">Emily Cole</span>
-      <span class="sp">Track &amp; XC</span>
-    </a>
-      <div class="spot-tx">
-        <span class="spot-k">Featured Athlete of the Week</span>
-        <h3>Emily Cole</h3>
-        <p>NIL TV co-founder and track athlete. Her profile, her latest posts, and her story on the network.</p>
-        <a class="btn btn-gold" href="/athletes/emily-cole/">See Her Profile</a>
-      </div>
-    </div>
-  </div>
-</section>"""
 # featured page dedupe (sized for the 24-card rails): claim order
 # MATCHES render order - hero + Editor's Picks, then the live New This
 # Week and Trending get first pick of the fresh pool, and the big curated
@@ -968,9 +838,9 @@ phase_cells = ["""    <div class="phase-card">
 about_hero = """<section class="hero hero-sm" id="hero">
   <div class="hero-slide vslide v-wide on">
     <div class="hglow" style="background-image:url('%s/assets/img/sizzle-poster-wide.jpg')"></div>
-    <video class="hero-echo" muted loop playsinline preload="none" data-src="%s/video/sizzle/niltv-wide-720a.mp4"></video>
+    <video class="hero-echo" muted loop playsinline preload="none" data-src="%s/video/sizzle/niltv-wide-720b.mp4"></video>
     <video class="hero-video vw-desk" muted loop playsinline preload="none"
-      poster="%s/assets/img/sizzle-poster-wide.jpg" data-src="%s/video/sizzle/niltv-wide-720a.mp4"></video>
+      poster="%s/assets/img/sizzle-poster-wide.jpg" data-src="%s/video/sizzle/niltv-wide-720b.mp4"></video>
     <div class="hero-copy">
       <h1 class="hero-title ht-sm">The Media Network<br>for the NIL Era</h1>
       <p class="hero-dek">Real Name. Real Game. Real TV.</p>

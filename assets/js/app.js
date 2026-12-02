@@ -653,6 +653,28 @@ window.NILTV = (function () {
     var input = document.createElement("input");
     input.type = type; input.id = id;
     if (placeholder) input.placeholder = placeholder;
+    if (type === "password") {
+      // Password fields get a Show / Hide button inside the box.
+      var box = el("span", "auth-pass-wrap");
+      box.appendChild(input);
+      var toggle = el("button", "auth-pass-toggle", "Show");
+      toggle.type = "button";
+      toggle.setAttribute("aria-controls", id);
+      toggle.setAttribute("aria-label", "Show password");
+      toggle.setAttribute("aria-pressed", "false");
+      toggle.addEventListener("click", function (e) {
+        e.preventDefault();
+        var show = input.type === "password";
+        input.type = show ? "text" : "password";
+        toggle.textContent = show ? "Hide" : "Show";
+        toggle.setAttribute("aria-label", show ? "Hide password" : "Show password");
+        toggle.setAttribute("aria-pressed", show ? "true" : "false");
+        input.focus();
+      });
+      box.appendChild(toggle);
+      wrap.appendChild(box);
+      return wrap;
+    }
     wrap.appendChild(input);
     return wrap;
   }

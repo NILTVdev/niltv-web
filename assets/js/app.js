@@ -311,6 +311,69 @@ window.NILTV = (function () {
     if (!/[0-9]/.test(pw)) issues.push("a number");
     return issues;
   }
+  // The same rules as passwordIssues(), one row each in the checklist under a
+  // new-password field.
+  var PASSWORD_REQS = [
+    ["At least 8 characters", function (p) { return p.length >= 8; }],
+    ["An uppercase letter", function (p) { return /[A-Z]/.test(p); }],
+    ["A lowercase letter", function (p) { return /[a-z]/.test(p); }],
+    ["A number", function (p) { return /[0-9]/.test(p); }]
+  ];
+  var PASSWORD_LEVELS = ["Poor", "Fair", "Good", "Strong"];
+  // 0 Poor, 1 Fair, 2 Good, 3 Strong. Good needs every rule; Strong also
+  // needs two of: 12+ characters, a symbol, 16+ characters.
+  function passwordLevel(pw) {
+    var met = PASSWORD_REQS.filter(function (r) { return r[1](pw); }).length;
+    if (met <= PASSWORD_REQS.length / 2) return 0;
+    if (met < PASSWORD_REQS.length) return 1;
+    var extras = (pw.length >= 12 ? 1 : 0) + (/[^A-Za-z0-9]/.test(pw) ? 1 : 0) + (pw.length >= 16 ? 1 : 0);
+    return extras >= 2 ? 3 : 2;
+  }
+  var BOX_OFF = '<svg class="pw-box" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
+  var BOX_ON = '<svg class="pw-box" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="2.5" fill="currentColor"/><path d="M4.6 8.3l2.2 2.2 4.6-4.9" fill="none" stroke="#060608" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  // Strength bar plus the requirement checklist for a new-password input.
+  // It follows the input as the user types.
+  function passwordMeter(input) {
+    var wrap = el("div", "pw-meter");
+    var bars = el("div", "pw-bars");
+    bars.setAttribute("aria-hidden", "true");
+    for (var i = 0; i < 4; i++) bars.appendChild(el("span"));
+    var label = el("p", "pw-label");
+    label.setAttribute("aria-live", "polite");
+    var list = el("ul", "pw-reqs");
+    list.setAttribute("role", "list");
+    var rows = PASSWORD_REQS.map(function (r) {
+      var li = el("li", "pw-req");
+      li.setAttribute("role", "listitem");
+      list.appendChild(li);
+      return li;
+    });
+    wrap.appendChild(bars); wrap.appendChild(label); wrap.appendChild(list);
+    function update() {
+      var pw = input.value || "";
+      var level = passwordLevel(pw);
+      wrap.setAttribute("data-level", String(level));
+      label.textContent = "Password strength: " + PASSWORD_LEVELS[level];
+      PASSWORD_REQS.forEach(function (r, k) {
+        var met = r[1](pw);
+        rows[k].className = "pw-req" + (met ? " is-met" : "");
+        rows[k].innerHTML = (met ? BOX_ON : BOX_OFF) + "<span></span>";
+        rows[k].lastChild.textContent = r[0];
+        rows[k].setAttribute("aria-label", r[0] + (met ? ": met" : ": not met"));
+      });
+    }
+    input.addEventListener("input", update);
+    update();
+    return wrap;
+  }
+
+  // A working button: disabled, a spinner beside its label, aria-busy.
+  function setBusy(btn, on) {
+    btn.disabled = !!on;
+    btn.classList.toggle("is-busy", !!on);
+    if (on) btn.setAttribute("aria-busy", "true"); else btn.removeAttribute("aria-busy");
+  }
+
   // Cognito's own wording is technical ("Password did not conform with policy: ...");
   // swap it for the same line the app shows.
   function friendlyAuthError(e2) {
@@ -690,7 +753,7 @@ window.NILTV = (function () {
     box.appendChild(err);
     box.appendChild(authField("Email", "email", "auth-email"));
     box.appendChild(authField("Password", "password", "auth-pass"));
-    var pwHint = el("p", "auth-sub auth-pw-hint", PASSWORD_RULES);
+    var pwHint = passwordMeter(box.querySelector("#auth-pass"));   // sign-up only
     pwHint.style.display = "none";
     box.appendChild(pwHint);
     var btn = el("button", "btn btn-play auth-submit", "Sign In");
@@ -749,8 +812,8 @@ window.NILTV = (function () {
       var email = document.getElementById("auth-email").value.trim();
       var pass = document.getElementById("auth-pass").value;
       if (!email || !pass) { err.textContent = "Email and password are required."; return; }
-      btn.disabled = true;
-      var done = function () { btn.disabled = false; };
+      setBusy(btn, true);
+      var done = function () { setBusy(btn, false); };
       if (mode === "signin") {
         auth.signIn(email, pass).then(function () {
           closeAuth();
@@ -811,13 +874,13 @@ window.NILTV = (function () {
       err.textContent = "";
       var code = document.getElementById("auth-code").value.trim();
       if (!code) return;
-      btn.disabled = true;
+      setBusy(btn, true);
       auth.confirm(email, code).then(function () {
         return auth.signIn(email, pass);
       }).then(function () {
         closeAuth();
         return loadMe();
-      }).catch(function (e2) { err.textContent = e2.message || String(e2); btn.disabled = false; });
+      }).catch(function (e2) { err.textContent = e2.message || String(e2); setBusy(btn, false); });
     });
   }
 
@@ -832,11 +895,13 @@ window.NILTV = (function () {
     box.querySelector("#fp-email").value = prefill || "";
     var codeField = authField("Code from your email", "text", "fp-code", "123456");
     var passField = authField("New password", "password", "fp-pass");
-    passField.appendChild(el("p", "auth-sub auth-pw-hint", PASSWORD_RULES));
+    var passMeter = passwordMeter(accountInput(passField));
     codeField.style.display = "none";
     passField.style.display = "none";
+    passMeter.style.display = "none";
     box.appendChild(codeField);
     box.appendChild(passField);
+    box.appendChild(passMeter);
     var btn = el("button", "btn btn-play auth-submit", "Send Code");
     box.appendChild(btn);
     var back = el("button", "btn-link auth-toggle", "Back to sign in");
@@ -853,13 +918,14 @@ window.NILTV = (function () {
       err.textContent = "";
       var email = box.querySelector("#fp-email").value.trim();
       if (!email) { err.textContent = "Email is required."; return; }
-      btn.disabled = true;
-      var done = function () { btn.disabled = false; };
+      setBusy(btn, true);
+      var done = function () { setBusy(btn, false); };
       if (stage === "send") {
         auth.forgot(email).then(function () {
           stage = "reset";
           codeField.style.display = "";
           passField.style.display = "";
+          passMeter.style.display = "";
           btn.textContent = "Reset Password";
         }).catch(function (e2) { err.textContent = e2.message || String(e2); }).then(done);
       } else {
@@ -945,14 +1011,14 @@ window.NILTV = (function () {
   function accountRun(btn, work, okEl, okText, errEl, what) {
     errEl.textContent = "";
     if (okEl) okEl.textContent = "";
-    btn.disabled = true;
+    setBusy(btn, true);
     return work().then(function () {
       if (okEl) okEl.textContent = okText;
       return true;
     }, function (e) {
       errEl.textContent = accountError(e, what);
       return false;
-    }).then(function (ok) { btn.disabled = false; return ok; });
+    }).then(function (ok) { setBusy(btn, false); return ok; });
   }
 
   function accountNameSection(onSaved) {
@@ -1026,14 +1092,14 @@ window.NILTV = (function () {
         var btn = el("button", "follow-btn following", "Unfollow");
         btn.setAttribute("aria-label", "Unfollow " + name);
         btn.addEventListener("click", function () {
-          btn.disabled = true;
+          setBusy(btn, true);
           err.textContent = "";
           api("/v1/me/follows/" + encodeURIComponent(id), { method: "DELETE", auth: true }).then(function () {
             me.follows = (me.follows || []).filter(function (x) { return x !== id; });
             row.remove();
             if (!list.children.length) empty();
           }, function (e) {
-            btn.disabled = false;
+            setBusy(btn, false);
             err.textContent = accountError(e);
           });
         });
@@ -1078,14 +1144,14 @@ window.NILTV = (function () {
           var btn = el("button", "follow-btn following", "Unlike");
           btn.setAttribute("aria-label", "Unlike " + label);
           btn.addEventListener("click", function () {
-            btn.disabled = true;
+            setBusy(btn, true);
             err.textContent = "";
             api("/v1/me/likes/" + encodeURIComponent(r.id), { method: "DELETE", auth: true }).then(function () {
               me.likes = (me.likes || []).filter(function (x) { return x !== r.id; });
               row.remove();
               if (!list.children.length) list.appendChild(el("p", "auth-sub", "Videos you like show up here."));
             }, function (e) {
-              btn.disabled = false;
+              setBusy(btn, false);
               err.textContent = accountError(e);
             });
           });
@@ -1229,7 +1295,7 @@ window.NILTV = (function () {
       btn.addEventListener("click", function () {
         var payload = { schools: uniqueSchools(draft.schools), sports: draft.sports.slice(), channels: draft.channels.slice() };
         err.textContent = ""; ok.textContent = "";
-        btn.disabled = true;
+        setBusy(btn, true);
         api("/v1/me/favorites", { method: "PUT", auth: true, body: payload }).then(function (res) {
           me.favorites = (res && res.favorites) || payload;
           ok.textContent = "Favorites saved.";
@@ -1302,7 +1368,7 @@ window.NILTV = (function () {
     var next = authField("New password", "password", "acct-pass-new");
     accountInput(cur).autocomplete = "current-password";
     accountInput(next).autocomplete = "new-password";
-    var hint = el("p", "auth-sub auth-pw-hint", PASSWORD_RULES);
+    var hint = passwordMeter(accountInput(next));
     var btn = el("button", "btn btn-ghost auth-submit", "Change password");
     var ok = accountOk(), err = el("div", "auth-error");
     var change = function () {
@@ -1313,7 +1379,10 @@ window.NILTV = (function () {
       if (issues.length) { err.textContent = "Your new password needs " + issues.join(", ") + "."; return; }
       accountRun(btn, function () { return auth.changePassword(oldPw, newPw); }, ok, "Your password is changed.", err, "password")
         .then(function (done) {
-          if (done) { accountInput(cur).value = ""; accountInput(next).value = ""; }
+          if (done) {
+            accountInput(cur).value = ""; accountInput(next).value = "";
+            accountInput(next).dispatchEvent(new Event("input"));   // reset the meter
+          }
         });
     };
     onEnter(accountInput(next), change);
@@ -1338,7 +1407,7 @@ window.NILTV = (function () {
         "Votes you've cast stay in contest tallies, anonymized, per the Official Rules.");
       if (!yes) return;
       err.textContent = "";
-      del.disabled = true;
+      setBusy(del, true);
       api("/v1/me", { method: "DELETE", auth: true }).then(function () {
         auth.signOut();
         renderAvatar();
@@ -1347,7 +1416,7 @@ window.NILTV = (function () {
         box.appendChild(el("h3", null, "Account deleted"));
         box.appendChild(el("p", "auth-sub", "Your NIL TV account has been deleted."));
       }, function () {
-        del.disabled = false;
+        setBusy(del, false);
         err.textContent = "Something went wrong. Your account was not deleted. Please try again.";
       });
     });

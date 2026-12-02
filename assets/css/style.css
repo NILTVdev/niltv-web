@@ -857,7 +857,7 @@ footer{border-top:1px solid var(--border);padding:44px 48px 60px;color:var(--tex
    ============================================================ */
 /* network ident card behind the poster while it loads */
 #hero-sizzle .fhv-frame{
-  background:#000 url('/assets/img/niltv-logo.webp') center/56% no-repeat;
+  background:#000 url('/assets/img/niltv-logo.webp') center/min(56%,156px) auto no-repeat;
 }
 
 /* ============================================================
@@ -1467,7 +1467,7 @@ a.chan-tile:hover{border-color:rgba(217,178,91,.45);}
   display:grid;grid-template-columns:auto 1fr minmax(280px,360px);
   gap:56px;align-items:start;
 }
-.foot-brand .logo img{height:52px;}
+.foot-brand .logo img{height:50px;}
 .foot-socials{display:flex;gap:12px;margin-top:18px;}
 .foot-socials a{
   width:36px;height:36px;border:1px solid var(--border);

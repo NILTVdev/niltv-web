@@ -73,6 +73,52 @@ dashboard (agreement signed, Stripe payouts set up) and the record is complete
 photo). Refresh the status with `sync-athlete-status.py`, then run
 `build-athletes.py --report` to see who is held back and why.
 
+### Athletes from the dashboard
+
+The dashboard keeps the list of athletes who belong on the website
+(`GET /api/athlete-directory/website`, header `X-API-Key`). `build-athletes.py`
+reads it when one of these is set, and merges it into the records by
+Instagram handle (`dashboard_athletes.py`):
+
+- `DASHBOARD_API_URL` + `DASHBOARD_API_KEY`: the API origin
+  (`https://api.niltv.com`, dev `https://api-dev.niltv.com`) and the dashboard
+  service key; or
+- `DASHBOARD_ATHLETES_JSON`: a saved payload (what the Deploy Prod workflow
+  passes, so the key stays in its own step).
+
+The list changes the output only when `NILTV_ATHLETES_FROM_DASHBOARD=1`.
+Without it the build prints what it would do and the pages are exactly what
+they are without the dashboard. With it:
+
+- a listed athlete with a record counts as cleared to publish; the record
+  still has to be complete, and its hand-written bio, photos, slug and links
+  are used as they are;
+- a listed athlete with no record gets a generated page: name, school, sport,
+  class year, Instagram and profile picture from the dashboard. Anything the
+  dashboard does not have is left off the page;
+- published athletes the dashboard does not list stay published.
+
+Generated slugs come from the name (or the handle) and never take an existing
+slug. A name that already has a page is reported and gets no second page; add
+the new handle to that record if it is the same athlete.
+
+Turning it on for niltv.com (repository Settings > Secrets and variables >
+Actions):
+
+| Name | Kind | Value |
+| --- | --- | --- |
+| `DASHBOARD_API_KEY` | secret | the dashboard service key |
+| `DASHBOARD_API_URL` | variable | optional, defaults to `https://api.niltv.com` |
+| `NILTV_ATHLETES_FROM_DASHBOARD` | variable | `1` to apply the list |
+
+With the key and no variable, prod deploys log the report only. Pages are
+built from the list only on deploys that also fetched the athlete publish set
+(`ATHLETE_DATA_S3`). For a dev deploy, set the same three as environment
+variables in the shell that runs `deploy.ps1`.
+
+Test: `python -m unittest scripts/builders/build_athletes_dashboard_test.py`
+(synthetic data, needs Pillow).
+
 ## Making changes
 
 - Page chrome (nav, hero, theater, CSS, runtime JS) lives in

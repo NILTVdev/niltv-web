@@ -26,7 +26,8 @@ jobs:
           python-version: "3.12"
       - name: Builder unit tests
         run: |
-          python -m unittest scripts/builders/channels_hub_test.py scripts/builders/pinned_lists_test.py scripts/builders/refresh_rails_test.py
+          pip install --quiet pillow
+          python -m unittest scripts/builders/channels_hub_test.py scripts/builders/pinned_lists_test.py scripts/builders/refresh_rails_test.py scripts/builders/build_athletes_dashboard_test.py
           node --test scripts/builders/channel-sections.test.mjs
       - name: Prod check (stage, generate, sweep, guards, no upload)
         shell: pwsh

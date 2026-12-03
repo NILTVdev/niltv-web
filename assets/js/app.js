@@ -527,31 +527,54 @@ window.NILTV = (function () {
     return f;
   }
 
+  // The newsletter needs a NIL TV account: POST /v1/newsletter subscribes the
+  // signed-in account's verified email (from the ID token), so a guest signs
+  // in or signs up first and the subscribe runs right after. The typed email
+  // only pre-fills the sign-up form.
   function wireNewsletter() {
     var form = document.getElementById("news-form");
     if (!form) return;
-    form.addEventListener("submit", function (e) {
-      e.preventDefault();
-      var email = (document.getElementById("news-email").value || "").trim().toLowerCase();
-      var consent = document.getElementById("news-consent").checked;
-      var msg = document.getElementById("news-msg");
-      msg.classList.remove("ok");
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { msg.textContent = "Enter a valid email address."; return; }
-      if (!consent) { msg.textContent = "Please confirm you are 18 or older and agree to receive emails."; return; }
+    var input = document.getElementById("news-email");
+    var msg = document.getElementById("news-msg");
+    var btn = form.querySelector("button[type=submit]");
+    function showAccount(m) {
+      if (!m || !m.email) return;
+      input.value = m.email;
+      input.readOnly = true;
+      input.setAttribute("aria-readonly", "true");
+    }
+    whenAuthed(showAccount);
+    var queued = false;
+    function subscribe() {
       msg.textContent = "…";
       // source must be a NewsletterSource enum value (@niltv/types primitives.ts) -
       // the API rejects anything else. The footer band is "home_band" everywhere;
       // the season recap page reports as "recap". Add a "site" value to the enum
       // before inventing new page-level strings here.
-      api("/v1/newsletter", { method: "POST", body: { email: email, source: (location.pathname.indexOf("/nilstar/") === 0 ? "recap" : "home_band") } })
+      var source = location.pathname.indexOf("/nilstar/") === 0 ? "recap" : "home_band";
+      return api("/v1/newsletter", { method: "POST", auth: true, body: { source: source } })
         .then(function () {
           msg.textContent = "You're on the list. Welcome to NIL TV.";
           msg.classList.add("ok");
-          form.reset();
+          document.getElementById("news-consent").checked = false;
         })
         .catch(function () { msg.textContent = "Sign-up failed. Try again in a minute."; });
+    }
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var email = (input.value || "").trim().toLowerCase();
+      var consent = document.getElementById("news-consent").checked;
+      msg.classList.remove("ok");
+      if (!consent) { msg.textContent = "Please confirm you are 18 or older and agree to receive emails."; return; }
+      if (me) { subscribe(); return; }
+      msg.textContent = "Sign in or create a free NIL TV account to subscribe.";
+      // one queued subscribe however many times the button is pressed
+      if (!queued) { queued = true; onAuthed.push(function (m) { queued = false; showAccount(m); subscribe(); }); }
+      openAuth({ signup: true, email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : "" });
     });
+    if (btn) btn.setAttribute("aria-label", "Sign up for the NIL TV newsletter");
   }
+
 
 
   /* ══ Cinema shell mount: binds search/auth/follows into the promoted

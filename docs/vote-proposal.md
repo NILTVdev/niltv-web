@@ -8,6 +8,46 @@ How fan voting should work for the next NIL TV competition. It builds on
 we already have). Each section ends with a recommendation and the decisions
 it needs from the team.
 
+## Summary
+
+**What to decide**, one line per section:
+
+1. **Storage:** one vote store for every competition, in `niltv-app`. The
+   official result is a recount of the individual votes after a staff review
+   window, not the running counter.
+2. **Fake votes:**
+   - Turnstile and rate limits at the door.
+   - One vote per person, backed by a confirmed email.
+   - Flags that point staff at suspicious patterns.
+   - Void and restore, by a person, before the result freezes.
+3. **Who and where:** voters sign in to a NIL TV account, on both the website
+   and the app. Sign-up gets Apple and Google on the website first. Community
+   Star 2027 keeps the email voting its rules promise.
+4. **Results:** no exact counts while voting is open, in the API as well as on
+   the page. A rank-only top 5 at most, final standings after review, and a
+   `/vote/` page that always points somewhere useful.
+
+**What to build before the next event:**
+
+- **`niltv-app`:**
+  - vote status and void records
+  - a web/app source on each vote
+  - hashed fraud signals
+  - recount at close
+  - counts off the public event API during voting
+- **Staff tools:** flags, surge alerts, void and restore, and the review window.
+- **Website:**
+  - Apple and Google sign-in
+  - Turnstile on sign-up and votes, with its CSP change
+  - the `/vote/` states in section 4
+- **Prod:** redirect `/vote/` to `/competitions/` until the event opens.
+- **Rules and legal:**
+  - voter age
+  - void and disqualify wording
+  - retention of fraud signals in the privacy policy
+
+Each section's "Decisions needed" lists what the team has to settle first.
+
 ## 1. Where votes are stored
 
 ### Recommendation
@@ -312,3 +352,71 @@ are published would mean rewriting them. So:
 - Adding Apple and Google sign-in to the website before the event.
 - Whether password-free sign-in is worth the Essentials plan cost.
 - Whether Community Star 2027 keeps email voting as its rules describe.
+
+## 4. How results are shown
+
+### The two systems made opposite choices
+
+- **NIL Star (`/vote/` and the app):** every entry card shows its exact vote
+  count, live. The public event API (`GET /v1/events/{id}`) returns every
+  entry's count, cached for 30 seconds, so hiding the numbers in the page
+  alone would not hide them.
+- **Community Star:** a top 5 by rank and name only, no counts. Staff can hide
+  the board or set a minimum number of votes before it appears. Counts never
+  leave the staff API.
+
+Exact live counts invite trouble:
+
+- They tell everyone how many votes it takes to win, which sets the target for
+  a last-minute vote drive or a fraud attempt.
+- They make an entry trailing by thousands look hopeless, so its fans stop
+  voting.
+- Any count staff void during review would visibly drop, which raises
+  questions mid-event.
+
+### Recommendation by stage
+
+| Stage | Entry cards | Leaderboard | Voter sees |
+|---|---|---|---|
+| Upcoming | Entries in rotating order, no counts | None | "Voting opens {date}" and a get-notified option |
+| Voting open | Rotating order, no counts | Top 5 by rank and name, no counts. Optionally hidden for the final 24 hours so the finish stays open | "✓ Your vote" on their pick, and a share prompt |
+| Closed, in review | No counts | Hidden, or "Leaderboard at close" by rank only | "Voting has closed. Results are being confirmed." |
+| Results announced | Final standing on each card | Final leaderboard from the frozen recount (section 1) | The winner, then the full standings |
+
+On the counts themselves:
+
+- **During voting, counts stay off the public API, not just the page.** The
+  event detail should drop `votes` from entries while the event is live and in
+  review, and return ranks only. Staff screens keep exact counts.
+- **When results are announced**, publish the final ranks and the total
+  number of valid votes. Whether each entry's own count is published is a
+  team call: it's transparent, but it shows how close (or not) every entrant
+  was.
+- **Headline claims** like "1M+ fan votes" should come from the frozen recount
+  of counted votes, so marketing and the result agree.
+
+### What `/vote/` shows between events
+
+`/vote/` should always say something true and point somewhere useful, never
+"Entries are on the way." for an event that ended.
+
+- **No event scheduled:** the latest results, if they're in the store, with
+  links to Competitions and the season recap, plus newsletter or push sign-up
+  for the next event.
+- **Next event announced:** the upcoming state above.
+- **An ended event with no stored results (Season 1 today):** the champion
+  and a link to the season recap, not an empty entry list.
+
+On prod, until the next event is ready:
+
+- **Keep `/vote/` out of the build,** as now.
+- **Send old links somewhere useful:** have someone with Amplify access
+  redirect `/vote/` to `/competitions/` instead of the not-found page.
+- **Ship the page** in the release that opens the next event.
+
+### Decisions needed
+
+- Whether voting shows a rank-only top 5, and whether it goes dark for the
+  final 24 hours.
+- Whether final per-entry counts are published, or only ranks and the total.
+- The `/vote/` redirect on prod until the next event, and who can change it.

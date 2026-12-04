@@ -211,3 +211,104 @@ Flags only point; a person decides.
   voiding and disqualification.
 - Who on staff reviews flags during an event, and in the review window.
 - Whether app attestation is needed for the first event, or can follow it.
+
+## 3. Who can vote, and where
+
+Two linked choices:
+
+- **Identity:** voters prove who they are either by confirming an email for
+  each vote, or by signing in to a NIL TV account.
+- **Platform:** voting lives on the website, the app, or both.
+
+### Option A: confirm an email per vote (Community Star's way)
+
+The voter picks an entry, types an email, opens the email and presses Confirm.
+
+- **For:**
+  - No account and no password.
+  - It's the shortest path for a fan arriving from an Instagram link.
+- **Against:**
+  - Every vote is a trip to the inbox, and some votes are lost there. The
+    vote doesn't count until the voter comes back.
+  - Identity is just an email address. One person with several addresses gets
+    several votes, and we learn nothing about the voter for next time.
+  - The mobile app would need its own email-confirm flow, or no voting at all.
+
+### Option B: sign in to a NIL TV account (NIL Star's way)
+
+The voter taps Vote, signs in or creates an account (the vote goes through as
+soon as they finish), and it counts immediately.
+
+- **For:**
+  - One identity for the website and the app, so one vote per person covers
+    both.
+  - Returning fans vote in one tap, for this event and the next.
+  - Accounts carry an 18+ check, push alerts when voting opens, and newsletter
+    consent, so each event grows an audience we can reach.
+  - The stronger base for fraud review (section 2): account age and sign-up
+    patterns become signals.
+- **Against:**
+  - Sign-up on the website today asks for name, email, password and
+    birthdate, then a code from the email. That is more work than one confirm
+    link.
+  - People abandon sign-up forms, and some fans will leave there.
+
+### Option C: both (email votes on the website, accounts in the app)
+
+- **Rejected for the next event:**
+  - It needs two pipelines with separate fraud handling.
+  - It needs dedupe across them, so the same person can't vote once by email
+    and again with an account.
+  - It needs rules that explain both.
+
+  It could return later if Option B's sign-up loses too many voters.
+
+### Recommendation
+
+**Option B, on both the website and the app,** with the sign-up made
+voter-friendly before the event:
+
+- **Apple and Google sign-in on the website.** The account system already has
+  both for the app, and the website only offers email and password. Of
+  everything here, this probably does the most to cut drop-off.
+- **Keep the vote through sign-up.** Both clients already do this: tapping
+  Vote while signed out opens sign-in, and the vote goes through when it
+  finishes. Test it end to end on both, including new sign-ups that stop to
+  fetch the email code.
+- **Ask only what voting needs.** Email, birthdate (if the rules require 18+)
+  and a password, or none for Apple and Google. Anything else can be asked
+  later.
+- **Consider password-free sign-in:** a one-time code by email instead of a
+  password. Cognito supports it, but only on its Essentials plan, which costs
+  more per monthly active user than the current Lite plan. Price it against
+  expected voters before committing.
+- **Turnstile on sign-up** (section 2), since sign-up is now where fake
+  identities would be made.
+
+### Website and app: what each one is for
+
+| | Website (`/vote/`) | Mobile app |
+|---|---|---|
+| Role | Where links from Instagram, TikTok and email land. Most first-time voters arrive here | Where returning fans vote, with push alerts when voting opens and closes |
+| Today | Working vote screen. Needs the fixes from the current-state doc, Apple and Google sign-in, and Turnstile | Working event screen with vote, confirm and share, and the vote resumes after sign-in. Needs app attestation later (section 2) |
+| Rules | Same event, same entries, same one vote per person. A vote from either counts the same and blocks the other | |
+
+The website matters most for the first event: almost every social link points
+there, and many fans won't install an app to cast one vote.
+
+### Community Star
+
+Its official rules promise one vote per email, confirmed through an email
+link, and its voting is built on the dashboard. Changing that after the rules
+are published would mean rewriting them. So:
+
+- **If the 2027 run is close:** run it as built (Option A).
+- **For the event after it:** move it to accounts along with everything else.
+
+### Decisions needed
+
+- Accounts (Option B) for the next event, and voting on both the website and
+  the app.
+- Adding Apple and Google sign-in to the website before the event.
+- Whether password-free sign-in is worth the Essentials plan cost.
+- Whether Community Star 2027 keeps email voting as its rules describe.

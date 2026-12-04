@@ -20,7 +20,8 @@
 # PROD PIPELINE: the tree stays dev-flavored; prod deploys stage a copy,
 # regenerate watch/channel pages + sitemap/robots/llms against the PROD API,
 # sweep every baked dev reference to the prod CDN + niltv.com, swap in the
-# prod config.js, prune the dev-only pages (vote, partners), build the
+# prod config.js, prune the dev-only pages (vote, partners; /vote/ becomes a
+# small page that forwards to /competitions/), build the
 # published athlete pages when the publish set is available, and
 # guard that zero dev references ship.
 param(
@@ -78,7 +79,8 @@ $prodClient = "866nashv1brjs96apc17r1gfa"
 $zip = Join-Path $tmpDir "niltv-web-deploy-$Env-$PID.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }
 
-# Shared page set. Prod additionally excludes vote/partners (dev-only); athletes
+# Shared page set. Prod additionally excludes vote/partners (dev-only; prod's
+# /vote/ is a forwarder written in the prod step); athletes
 # ship to prod only as the published set (see the athlete step below).
 # concepts/ is an ignored scratch dir: dev ships it only when present.
 $pages = @("index.html","not-found.html","sitemap.xml","robots.txt","llms.txt","build.json","assets",
@@ -177,6 +179,35 @@ window.NILTV_CONFIG = {
 };
 "@ | Out-File -FilePath (Join-Path $stage "config.js") -Encoding utf8
 
+  # ---- /vote/ forwards to Competitions on prod ----
+  # The vote page stays dev-only until the next event opens (see
+  # docs/vote-proposal.md). Without a file, niltv.com/vote/ falls to the
+  # host's catch-all: a 302 to /not-found.html, which answers 200. Old Season 1
+  # links land here, so prod ships a small page that sends them to
+  # Competitions instead. noindex keeps it out of search; the canonical names
+  # the page it points to.
+  New-Item -ItemType Directory -Path (Join-Path $stage "vote") -Force | Out-Null
+  @"
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Competitions | NIL TV</title>
+<link rel="canonical" href="$prodOrigin/competitions/">
+<meta http-equiv="refresh" content="0; url=/competitions/">
+<script>location.replace("/competitions/");</script>
+<meta name="theme-color" content="#060608">
+<link rel="icon" type="image/png" href="/assets/img/favicon.png">
+</head>
+<body style="background:#060608;color:#f5f5f7;font-family:system-ui,sans-serif;text-align:center;padding:80px 24px;">
+<p>Voting is closed until the next competition.</p>
+<p><a href="/competitions/" style="color:#d4af37;">Go to NIL TV Competitions</a></p>
+</body>
+</html>
+"@ | Out-File -FilePath (Join-Path $stage "vote/index.html") -Encoding utf8
+
   # generator inputs never ship
   [IO.Directory]::Delete((Join-Path $stage "scripts"), $true)
 
@@ -185,13 +216,14 @@ window.NILTV_CONFIG = {
   if ($chmq -ne 63) { Write-Error "staged channels page has $chmq chmq cards (expected 63)"; exit 1 }
   $leak = Get-ChildItem $stage -Recurse -Include *.html,*.xml,*.txt,*.js | Select-String -Pattern "dkdfgvugisb3v|d1nm1d2txb83wa" -List
   if ($leak) { Write-Error "prod artifact still references the dev environment:`n$($leak.Path -join "`n")"; exit 1 }
+  if (Select-String -Path (Join-Path $stage "vote/index.html") -Pattern 'vote-mount' -Quiet) { Write-Error "prod artifact ships the dev vote page; /vote/ must be the forwarder"; exit 1 }
 
   if ($Check) {
     [IO.Directory]::Delete($stage, $true)
     Write-Host "prod check passed (commit $sha): staged, generated, swept, 63 marquee cards, zero dev references. Nothing uploaded."
     exit 0
   }
-  $prodItems = $pages + @("config.js")
+  $prodItems = $pages + @("config.js", "vote")
   if ($athletes -eq "on") { $prodItems += "athletes" }
   New-Zip $zip $stage $prodItems
   Write-Host "Zipped $((Get-Item $zip).Length) bytes for 'prod' (commit $sha, athletes $athletes)"
@@ -237,7 +269,8 @@ window.NILTV_CONFIG = {
   if ($LASTEXITCODE -ne 0) { Restore-RailPages; Write-Error "dev deploy refused: athlete pages could not be built. The private data folder is missing - set NILTV_PRIVATE_DATA or create ../private-data/niltv-web beside the repo (see DEVELOPING.md)."; exit 1 }
   # athlete-signup and payments ship to prod too (they are in $pages); the
   # dev tree adds the dev-only pages here. communitystar is paused until 2027,
-  # so it stays on dev and niltv.com answers 404 for it.
+  # so it stays on dev; on niltv.com the host's catch-all sends it, like any
+  # missing path, to /not-found.html (a 302 to a page that answers 200).
   $items = $pages + @("config.js","vote","athletes","partners","communitystar")
   if (Test-Path (Join-Path $src "concepts")) { $items += "concepts" }   # drafts copied in from the private folder, never committed
   New-Zip $zip $src $items

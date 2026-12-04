@@ -2520,6 +2520,39 @@ window.NILTV = (function () {
     INVALID_ENTRY: "That entry is no longer available.",
   };
 
+  // Where an ended event's results live on the site, for events whose
+  // entries and votes were never stored in the API (Season 1 ran off-platform).
+  var VOTE_RECAP_PAGES = {
+    "evt-nilstar-s1": "/nilstar/season-1/",
+  };
+
+  // Links onward from a page with nothing to vote on.
+  function voteLinks(recapHref) {
+    var row = el("div", "btn-row");
+    if (recapHref) {
+      var recap = el("a", "btn btn-play", "Watch the Recap");
+      recap.href = recapHref;
+      row.appendChild(recap);
+    }
+    var comps = el("a", "btn btn-ghost", "See Competitions");
+    comps.href = "/competitions/";
+    row.appendChild(comps);
+    return row;
+  }
+
+  // An ended event without a stored leaderboard: say it is over and point to
+  // the results, instead of falling through to the entry list (which showed
+  // "Entries are on the way." or live Vote buttons for a closed event).
+  function renderVoteClosed(mount, ev) {
+    var box = el("div", "vote-upcoming");
+    if (ev.winnerName && (ev.blurb || "").indexOf(ev.winnerName) === -1) {
+      box.appendChild(el("p", "sec-lede", "Champion: " + ev.winnerName));
+    }
+    box.appendChild(el("p", "sec-lede", "Voting for this event has closed. Fan voting returns with the next competition."));
+    box.appendChild(voteLinks(VOTE_RECAP_PAGES[ev.id]));
+    mount.appendChild(box);
+  }
+
   function renderVote() {
     var mount = document.getElementById("vote-mount");
     if (!mount) return;
@@ -2531,10 +2564,17 @@ window.NILTV = (function () {
                events.filter(function (e) { return e.status === "upcoming"; })[0] ||
                events[0];
       if (!ev) {
-        mount.appendChild(el("div", "search-hint", "No events on the calendar yet."));
+        var none = el("div", "vote-upcoming");
+        none.appendChild(el("p", "sec-lede", "No vote is open right now. Fan voting returns with the next competition."));
+        none.appendChild(voteLinks(null));
+        mount.appendChild(none);
         return;
       }
       return api("/v1/events/" + encodeURIComponent(ev.id)).then(function (detail) {
+        // the list carries the champion's name; the detail view does not
+        if (detail.event && !detail.event.winnerName && ev.winnerName) {
+          detail.event.winnerName = ev.winnerName;
+        }
         renderVoteEvent(mount, detail);
       });
     }).catch(function () {
@@ -2585,6 +2625,11 @@ window.NILTV = (function () {
         recap.appendChild(r);
       });
       mount.appendChild(recap);
+      return;
+    }
+
+    if (ev.status === "ended") {
+      renderVoteClosed(mount, ev);
       return;
     }
 

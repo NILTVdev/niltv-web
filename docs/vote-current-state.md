@@ -51,8 +51,9 @@ If either request fails, it shows "Events are unavailable right now."
 - The Vote button needs a NIL TV account. Signed-out visitors get the sign-in
   dialog first, and the vote goes through once they sign in.
 - The call is `POST /v1/events/{id}/vote` with `{ entryId }` and the account's
-  token. The API lives in `niltv-app`, and the follow-up inventory of voting
-  systems covers how it checks votes.
+  token. The API lives in `niltv-app`;
+  [vote-systems-inventory.md](vote-systems-inventory.md) covers how it checks
+  votes.
 - The page shows the API's error codes as plain messages:
 
 | Code | Message |

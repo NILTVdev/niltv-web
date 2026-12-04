@@ -113,3 +113,101 @@ here, and `/vote/` should not try to show a Season 1 leaderboard.
   legal along with the privacy policy wording.
 - Whether Community Star's 2027 run moves onto this store, or finishes on the
   dashboard as built and the move starts with the event after it.
+
+## 2. Stopping fake votes
+
+### What we can promise
+
+No public vote is fraud-proof. Someone with enough real email addresses, or
+enough friends, can always add votes. The aim is that:
+
+- automated voting is blocked at the door
+- every vote costs a real person a real step
+- anything that slips through is visible to staff before the result is final
+
+The official rules should promise exactly that, and keep the right to void
+votes and disqualify entries that benefit from them, as the Community Star
+rules already do.
+
+### Recommendation: four layers
+
+**Layer 1, at the door (stops scripts):**
+
+- **Cloudflare Turnstile on the website vote**, and on account sign-up if
+  voting uses accounts (section 3). Community Star already runs it and fails
+  closed when Cloudflare can't answer. It needs the CSP change listed in
+  DEVELOPING.md.
+- **AWS WAF rate limits**, kept as they are: per IP, set high enough that a
+  campus sharing one address is never blocked. Add the same kind of limit to
+  sign-up.
+- **The mobile app:** Turnstile doesn't fit a native app. Use Apple App Attest
+  and Google Play Integrity to prove a vote came from the real app. This can
+  wait until after the first event if app voting is small, because the
+  account rule still applies.
+
+**Layer 2, on the voter (makes each vote cost a real person):**
+
+- **One vote per person per event,** enforced by the vote row's key (section 1).
+- **A confirmed email behind every vote,** whether that's a confirmed account
+  or a confirmed vote link.
+- **Email checks:**
+  - normalize addresses: ignore `+tags`, Gmail dots and case
+  - block disposable domains
+  - refuse domains that can't receive mail
+
+  Community Star's `vote_guard.py` already does all three, and they should
+  apply at sign-up too.
+- **18+ check:** keep the birthdate check if the rules require it. It's
+  self-declared, so it's a rule we can enforce when caught, not a barrier.
+
+**Layer 3, flags for staff (makes slipped-through votes visible):**
+
+Start from Community Star's flags and add the ones accounts make possible.
+Flags only point; a person decides.
+
+| Flag | What it catches |
+|---|---|
+| Burst from one network | 10+ votes from one hashed IP within 10 minutes (exists in Community Star) |
+| Fast confirm | Confirmed under 5 seconds after the email was sent (exists) |
+| Look-alike addresses | 3+ addresses with the same stem, like `fan1@`, `fan2@` (exists) |
+| New accounts voting together | Accounts created within the same hour that vote for the same entry |
+| Same device signature | Many votes sharing an identical user agent and network |
+| Entry surge | One entry's vote rate jumps far above its own average. Shown on the staff screen and sent as an alert, so staff can look while voting is still open |
+
+**Layer 4, review and decisions (keeps the result fair and defensible):**
+
+- **Void and restore:** staff void flagged votes during the review window
+  (section 1). Every decision records who, when and why, and can be undone.
+- **Disqualification:** clear-cut abuse that benefits one entry goes to the
+  hosts, per the rules. Voiding votes is the normal response, and
+  disqualifying the entry is for when the entrant was involved.
+- **The freeze:** the result freezes only after review. Later voids don't
+  change an announced result; they get recorded for the next event.
+
+### What we are not proposing
+
+- **Phone verification (SMS codes):** strong, but it costs money per vote,
+  shuts out some fans, and adds a privacy burden. Revisit it only if a
+  high-stakes event shows email isn't enough.
+- **Automatic voiding:** flags catch real fans too (a team watch party on one
+  campus network looks like a burst), so a person always decides.
+- **CAPTCHAs that make people solve puzzles:** Turnstile is usually invisible,
+  and a puzzle on every vote would cost more real votes than it stops.
+
+### Who does what during an event
+
+- **Before voting opens:**
+  - Turnstile, WAF and email checks are live on prod
+  - the staff vote screen shows flags
+  - someone is named to watch it
+- **While voting is open:** check flags and surge alerts at least daily, and
+  pause voting with the staff switch if an attack is under way.
+- **After voting closes:** work the flag list in the review window, then
+  freeze, then announce.
+
+### Decisions needed
+
+- Whether the rules require voters to be 18+, and how the rules describe vote
+  voiding and disqualification.
+- Who on staff reviews flags during an event, and in the review window.
+- Whether app attestation is needed for the first event, or can follow it.

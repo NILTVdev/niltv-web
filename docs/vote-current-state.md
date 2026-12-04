@@ -18,6 +18,25 @@ Checked on 2026-12-04 against `main` at `4d2094b`.
 - Nothing on the site links to `/vote/`. Anyone landing there came from an old
   link, a social post, or a typed URL.
 
+## Fixed since
+
+This document records `/vote/` as it was at `4d2094b`. Three of the problems
+below were fixed on the `tdoherty/vote-proposal` branch that added it:
+
+- **The closed state:** an ended event without stored results now says
+  voting has closed, names the champion, and links to the season recap and to
+  Competitions, instead of "Entries are on the way." An ended event never
+  shows Vote buttons, and with no events at all the page says no vote is open.
+- **The Vote buttons:** after a vote, every card updates together, so the other
+  entries' buttons are disabled at once instead of after a reload.
+- **Prod:** the prod deploy now writes a small `/vote/` page that forwards to
+  `/competitions/` (noindex), instead of leaving visitors on the not-found page.
+  The `deploy.ps1` comment that said niltv.com answers 404 is corrected.
+
+Still open: the event data (dates and the "10 finalists" blurb), Season 1's
+missing results, and a proper 301 rule in Amplify to replace the forwarding
+page.
+
 ## How the page is built
 
 | Piece | Where |
@@ -133,5 +152,6 @@ next. Nothing points them to the Season 1 recap or to Competitions.
 - Should the Season 1 entries and final leaderboard be loaded into the API so
   `/vote/` (and the app) can show the real result?
 - Which dates and finalist count are correct for the Season 1 event record?
-- Who has access to the Amplify redirect rules, if `/vote/` should go
-  somewhere more useful than the not-found page between events?
+- Who has access to the Amplify redirect rules? The forwarding page now covers
+  `/vote/`, but a 301 rule there would be cleaner, and the same catch-all
+  turns every missing page into a 302 to a page that answers 200.

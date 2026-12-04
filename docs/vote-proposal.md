@@ -39,8 +39,11 @@ it needs from the team.
 - **Website:**
   - Apple and Google sign-in
   - Turnstile on sign-up and votes, with its CSP change
-  - the `/vote/` states in section 4
-- **Prod:** redirect `/vote/` to `/competitions/` until the event opens.
+  - the upcoming, voting and review states in section 4 (the closed and
+    no-event states are done)
+- **Prod:** ship the real `/vote/` page in the release that opens the event.
+  Until then, the prod deploy's forwarding page sends visitors to
+  `/competitions/` (done).
 - **Rules and legal:**
   - voter age
   - void and disqualify wording
@@ -407,16 +410,24 @@ On the counts themselves:
 - **An ended event with no stored results (Season 1 today):** the champion
   and a link to the season recap, not an empty entry list.
 
+The no-event and ended states are done: `/vote/` shows them now.
+"Latest results from the store" will follow once an event's results are
+stored there.
+
 On prod, until the next event is ready:
 
-- **Keep `/vote/` out of the build,** as now.
-- **Send old links somewhere useful:** have someone with Amplify access
-  redirect `/vote/` to `/competitions/` instead of the not-found page.
-- **Ship the page** in the release that opens the next event.
+- **Keep the real `/vote/` page out of the build,** as now.
+- **Send old links somewhere useful:** done in this repo. The prod deploy
+  writes a small `/vote/` page that forwards to `/competitions/`, marked
+  noindex, and a guard stops the build if the real page ever takes its place.
+  A 301 rule in Amplify would be cleaner, if someone with access adds one.
+- **Ship the page** in the release that opens the next event, and remove the
+  forwarding page from `deploy.ps1` in the same release.
 
 ### Decisions needed
 
 - Whether voting shows a rank-only top 5, and whether it goes dark for the
   final 24 hours.
 - Whether final per-entry counts are published, or only ranks and the total.
-- The `/vote/` redirect on prod until the next event, and who can change it.
+- Whether someone with Amplify access should replace the forwarding page with
+  a 301 rule.

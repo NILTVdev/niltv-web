@@ -2639,13 +2639,22 @@ window.NILTV = (function () {
       return;
     }
     var grid = el("div", "vote-grid");
+    // One vote per account per event, so every card's button depends on the
+    // same answer: repaint them all together whenever it may have changed.
+    var painters = [];
+    var repaintAll = function () {
+      painters.forEach(function (paint) { paint(); });
+    };
     entries.forEach(function (en) {
-      grid.appendChild(voteEntryCard(ev, en, entries));
+      grid.appendChild(voteEntryCard(ev, en, painters, repaintAll));
     });
+    // onAuthed is one-shot: this covers the session that loads after render
+    // and a sign-in started from a Vote button.
+    onAuthed.push(repaintAll);
     mount.appendChild(grid);
   }
 
-  function voteEntryCard(ev, en, entries) {
+  function voteEntryCard(ev, en, painters, repaintAll) {
     var card = el("div", "vote-card");
     var av = el("div", "ath-avatar");
     if (en.avatarUrl) {
@@ -2678,9 +2687,12 @@ window.NILTV = (function () {
       }
     }
     paintVoted();
-    onAuthed.push(paintVoted);
+    painters.push(paintVoted);
     voteBtn.addEventListener("click", function () {
       var cast = function () {
+        // Signing in from this button can reveal a vote this account already
+        // cast (on another device or in the app): show it instead of posting.
+        if (me && me.votes && me.votes[ev.id]) { repaintAll(); return; }
         voteBtn.disabled = true;
         api("/v1/events/" + encodeURIComponent(ev.id) + "/vote",
             { method: "POST", auth: true, body: { entryId: en.id } })
@@ -2689,14 +2701,13 @@ window.NILTV = (function () {
             me.votes[ev.id] = en.id;
             en.votes++;
             card.querySelector(".vote-count").textContent = en.votes.toLocaleString() + " votes";
-            voteBtn.textContent = "✓ Your Vote";
-            voteBtn.classList.add("voted");
+            repaintAll();
           })
           .catch(function (err) {
             voteBtn.disabled = false;
             var code = err.body && err.body.error;
             alertVote(card, VOTE_ERRORS[code] || "Vote failed. Try again.");
-            if (code === "ALREADY_VOTED") loadMe();
+            if (code === "ALREADY_VOTED") loadMe().then(repaintAll);
           });
       };
       if (!me) { onAuthed.push(cast); openAuth(); return; }

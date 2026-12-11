@@ -210,7 +210,7 @@ def page(slug, name, hero, main_sections, nav_label=None, nav_slug=None, main_cl
 
 # ---------- live rails: fetched from the API at every build ----------
 import re as _re, datetime as _dt
-_NOW = _dt.datetime.utcnow()
+_NOW = _dt.datetime.now(_dt.timezone.utc)
 def fetch_items(cid, n=12):
     # the API caps limit at 48, so follow cursors until n items (ch-nilstar
     # holds the full Season 1 audition pool now - 70+ items)
@@ -235,7 +235,7 @@ def clean_title(t):
     return (t[:63].rstrip() + "...") if len(t) > 64 else (t or "Watch on NIL TV")
 def days_old(it):
     try:
-        p = _dt.datetime.strptime((it.get("publishedAt") or "")[:19], "%Y-%m-%dT%H:%M:%S")
+        p = _dt.datetime.strptime((it.get("publishedAt") or "")[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=_dt.timezone.utc)
         return (_NOW - p).days
     except Exception:
         return 9999

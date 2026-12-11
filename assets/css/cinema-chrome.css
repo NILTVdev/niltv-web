@@ -2,6 +2,18 @@
    Overlay components only (search, player, auth, follows) so the
    cinema pages get the live chrome without the legacy page styles.
    Keep in sync when the style.css overlay rules change. */
+/* The design tokens these rules use that the cinema pages don't define
+   (only style.css does), at the values style.css gives them. :where()
+   has zero specificity, so a page's own :root, or style.css on pages that
+   load both sheets, still wins. --text-dim follows the page's --dim. */
+:where(:root){
+  --bg-alt:#0c0c10;
+  --text-dim:var(--dim, #a8a8b3);
+  --text-faint:#75757f;
+  --duke:#00539b;
+  --duke-bright:#1e7fd6;
+  --maxw:1360px;
+}
 .icon-btn{width:20px;height:20px;color:var(--text);opacity:.9;cursor:pointer;}
 .pill{
   display:inline-flex;align-items:center;gap:6px;
@@ -194,8 +206,8 @@
 }
 .fav-head:hover{border-color:var(--gold);}
 .fav-title{flex:1;}
-.fav-count{color:var(--text-dim, var(--dim, #a8a8b3));font-weight:600;}
-.fav-head::after{content:"";width:7px;height:7px;border-right:2px solid var(--text-dim, var(--dim, #a8a8b3));border-bottom:2px solid var(--text-dim, var(--dim, #a8a8b3));transform:rotate(45deg);margin:-4px 2px 0;}
+.fav-count{color:var(--text-dim);font-weight:600;}
+.fav-head::after{content:"";width:7px;height:7px;border-right:2px solid var(--text-dim);border-bottom:2px solid var(--text-dim);transform:rotate(45deg);margin:-4px 2px 0;}
 .fav-head[aria-expanded="true"]::after{transform:rotate(-135deg);margin-top:4px;}
 .fav-chips{display:flex;flex-wrap:wrap;gap:8px;max-height:30vh;overflow-y:auto;padding:2px;}
 .fav-chips[hidden]{display:none;}

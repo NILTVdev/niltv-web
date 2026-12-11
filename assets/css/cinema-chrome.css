@@ -214,6 +214,14 @@
   text-transform:uppercase;cursor:pointer;
 }
 .account-delete:disabled{opacity:.5;cursor:default;}
+/* Popups (sign-in, account, follows): a clear focus ring on every control,
+   inputs included (they drop the outline for a border tint, too faint alone),
+   and a lighter red for small text, since --red is 4.0:1 on the box and AA
+   needs 4.5:1. The overlay itself takes focus on open but isn't a control,
+   so it shows no ring. */
+.auth-overlay :focus-visible:not(.auth-pass-toggle){outline:2px solid var(--gold-bright);outline-offset:2px;}
+.auth-overlay:focus{outline:none;}
+.auth-box .auth-error,.auth-box .account-delete{color:#f2556a;}
 @media (max-width:600px){
   .auth-box.account-box{max-height:calc(100vh - 24px);}
   .account-delete{align-self:stretch;}

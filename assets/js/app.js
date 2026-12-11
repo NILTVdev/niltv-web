@@ -413,10 +413,12 @@ window.NILTV = (function () {
       av.textContent = initials(displayName());
       av.classList.add("signed");
       av.title = displayName();
+      av.setAttribute("aria-label", "Your account, " + displayName());
     } else {
       av.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></svg>';
       av.classList.remove("signed");
       av.title = "Sign in";
+      av.setAttribute("aria-label", "Sign in");
     }
   }
 
@@ -460,6 +462,7 @@ window.NILTV = (function () {
 
         var av = el("button", "avatar");
     av.id = "nav-avatar";
+    av.setAttribute("aria-haspopup", "dialog");
     av.addEventListener("click", function () { me ? openAccount() : openAuth(); });
     right.appendChild(av);
     wrap.appendChild(right);
@@ -587,6 +590,7 @@ window.NILTV = (function () {
     // no search or star icons in the nav
             var av = el("button", "nav-profile");
     av.id = "nav-avatar";
+    av.setAttribute("aria-haspopup", "dialog");
     av.addEventListener("click", function () { me ? openAccount() : openAuth(); });
     right.appendChild(av);
     wireNewsletter();
@@ -768,7 +772,7 @@ window.NILTV = (function () {
   // opts: { signup: true } opens on Create your account; { email } fills the address.
   function openAuth(opts) {
     opts = opts && opts.nodeType === undefined && !opts.type ? opts : {};
-    closeAuth();
+    dropAuth();
     authEl = el("div", "auth-overlay");
     var box = el("div", "auth-box");
     box.appendChild(el("h3", null, "Sign in to NIL TV"));
@@ -797,7 +801,7 @@ window.NILTV = (function () {
     close.addEventListener("click", closeAuth);
     authEl.appendChild(close);
     authEl.addEventListener("click", function (e) { if (e.target === authEl) closeAuth(); });
-    document.body.appendChild(authEl);
+    showAuth(box, false);
 
     var mode = "signin";
     toggle.addEventListener("click", function () {
@@ -855,6 +859,7 @@ window.NILTV = (function () {
     });
     if (opts.email) document.getElementById("auth-email").value = opts.email;
     if (opts.signup) toggle.click();
+    focusAuthStart(box);
   }
 
   // ?account=create[&email=...] opens Create your account. The NIL TV Portal
@@ -881,7 +886,7 @@ window.NILTV = (function () {
   }
 
   function openConfirm(email, pass) {
-    closeAuth();
+    dropAuth();
     authEl = el("div", "auth-overlay");
     var box = el("div", "auth-box");
     box.appendChild(el("h3", null, "Check your email"));
@@ -892,7 +897,7 @@ window.NILTV = (function () {
     var btn = el("button", "btn btn-play auth-submit", "Confirm");
     box.appendChild(btn);
     authEl.appendChild(box);
-    document.body.appendChild(authEl);
+    showAuth(box, true);
     btn.addEventListener("click", function () {
       err.textContent = "";
       var code = document.getElementById("auth-code").value.trim();
@@ -908,7 +913,7 @@ window.NILTV = (function () {
   }
 
   function openForgot(prefill) {
-    closeAuth();
+    dropAuth();
     authEl = el("div", "auth-overlay");
     var box = el("div", "auth-box");
     box.appendChild(el("h3", null, "Reset your password"));
@@ -935,7 +940,7 @@ window.NILTV = (function () {
     close.addEventListener("click", closeAuth);
     authEl.appendChild(close);
     authEl.addEventListener("click", function (e) { if (e.target === authEl) closeAuth(); });
-    document.body.appendChild(authEl);
+    showAuth(box, true);
     var stage = "send";
     btn.addEventListener("click", function () {
       err.textContent = "";
@@ -974,11 +979,9 @@ window.NILTV = (function () {
 
   function openAccount() {
     if (!me) { openAuth(); return; }
-    closeAuth();
+    dropAuth();
     authEl = el("div", "auth-overlay");
     var box = el("div", "auth-box account-box");
-    box.setAttribute("role", "dialog");
-    box.setAttribute("aria-label", "Your account");
     var title = el("h3", null, displayName());
     var sub = el("p", "auth-sub", me.email);
     box.appendChild(title);
@@ -996,7 +999,7 @@ window.NILTV = (function () {
     close.addEventListener("click", closeAuth);
     authEl.appendChild(close);
     authEl.addEventListener("click", function (e) { if (e.target === authEl) closeAuth(); });
-    document.body.appendChild(authEl);
+    showAuth(box, false, "Your account");
   }
 
   function accountSection(heading) {
@@ -1266,7 +1269,11 @@ window.NILTV = (function () {
         var cur = savedOf();
         btn.disabled = sameSet(draft.schools, cur.schools, true) && sameSet(draft.sports, cur.sports) &&
                        sameSet(draft.channels, cur.channels);
-        groups.forEach(function (g) { g.count.textContent = draft[g.key].length; });
+        groups.forEach(function (g) {
+          var n = draft[g.key].length;
+          g.count.textContent = n;
+          g.head.setAttribute("aria-label", g.title + ", " + n + " selected");
+        });
       };
 
       var group = function (key, title, options) {
@@ -1307,7 +1314,7 @@ window.NILTV = (function () {
           chips.appendChild(chip);
         });
         wrap.appendChild(head); wrap.appendChild(chips);
-        groups.push({ key: key, head: head, chips: chips, count: count });
+        groups.push({ key: key, title: title, head: head, chips: chips, count: count });
         return wrap;
       };
 
@@ -1447,8 +1454,72 @@ window.NILTV = (function () {
     return sec;
   }
 
-  function closeAuth() {
+  /* Every sign-in and account popup is a modal dialog: focus moves in when
+     it opens, Tab stays inside, the page behind is inert, and closing hands
+     focus back to whatever opened the first popup of the chain (switching
+     from sign-in to "check your email" is one chain, not two). */
+  var authOpener = null, authInert = [];
+  var FOCUSABLE = 'a[href],button,input,select,textarea,[tabindex]:not([tabindex="-1"])';
+
+  function authFocusables() {
+    return Array.prototype.filter.call(authEl.querySelectorAll(FOCUSABLE), function (n) {
+      return !n.disabled && n.getClientRects().length > 0;
+    });
+  }
+  function focusAuthStart(box) {
+    var first = Array.prototype.filter.call(box.querySelectorAll("input"), function (n) {
+      return !n.disabled && n.getClientRects().length > 0;
+    })[0];
+    (first || authEl).focus();
+  }
+  function trapAuthTab(e) {
+    if (e.key !== "Tab" || !authEl) return;
+    var f = authFocusables();
+    if (!f.length) { e.preventDefault(); return; }
+    var a = document.activeElement, first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && (a === first || f.indexOf(a) < 0)) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && (a === last || f.indexOf(a) < 0)) { e.preventDefault(); first.focus(); }
+  }
+  // The overlay is the dialog, so its Close button is inside it. `label`
+  // names it when the heading alone wouldn't (the account popup's heading is
+  // the person's name).
+  function showAuth(box, focusInput, label) {
+    authEl.setAttribute("role", "dialog");
+    authEl.setAttribute("aria-modal", "true");
+    authEl.tabIndex = -1;
+    var h = box.querySelector("h3");
+    if (label) authEl.setAttribute("aria-label", label);
+    else if (h) {
+      h.id = "auth-title";
+      authEl.setAttribute("aria-labelledby", "auth-title");
+    }
+    var close = authEl.querySelector(".player-close");
+    if (close && !close.hasAttribute("aria-label")) close.setAttribute("aria-label", "Close");
+    if (!authOpener) {
+      var a = document.activeElement;
+      authOpener = a && a !== document.body ? a : null;
+    }
+    authEl.addEventListener("keydown", trapAuthTab);
+    document.body.appendChild(authEl);
+    Array.prototype.forEach.call(document.body.children, function (n) {
+      if (n !== authEl && !n.inert) { n.inert = true; authInert.push(n); }
+    });
+    if (focusInput) focusAuthStart(box); else authEl.focus();
+  }
+  // Removes the open popup without ending the chain (another one follows).
+  function dropAuth() {
+    authInert.forEach(function (n) { n.inert = false; });
+    authInert = [];
     if (authEl) { authEl.remove(); authEl = null; }
+  }
+  function closeAuth() {
+    var wasOpen = !!authEl;
+    dropAuth();
+    var back = authOpener;
+    authOpener = null;
+    if (!wasOpen) return;
+    if (!back || !document.body.contains(back)) back = document.getElementById("nav-avatar");
+    if (back && back.focus) { try { back.focus(); } catch (e) {} }
   }
 
   /* ══ Follow channels (star icon) ═════════════════════════ */
@@ -1464,7 +1535,7 @@ window.NILTV = (function () {
 
   function openFollows() {
     if (!me) { openAuth(); return; }
-    closeAuth();
+    dropAuth();
     authEl = el("div", "auth-overlay");
     var box = el("div", "auth-box");
     box.appendChild(el("h3", null, "Follow Channels"));
@@ -1477,7 +1548,7 @@ window.NILTV = (function () {
     close.addEventListener("click", closeAuth);
     authEl.appendChild(close);
     authEl.addEventListener("click", function (e) { if (e.target === authEl) closeAuth(); });
-    document.body.appendChild(authEl);
+    showAuth(box, false);
 
     api("/v1/channels").then(function (res) {
       var channels = visibleChannels(res.channels);

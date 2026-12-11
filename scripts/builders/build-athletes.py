@@ -45,11 +45,26 @@ Hand-built athlete pages (not in athletes.json) live in the private folder as
 athletes/<slug>/ and are mirrored into the tree at build time (dev only).
 
 Dev-only: deploy.ps1 prunes athletes/ from prod.
+
+DASHBOARD ATHLETE DIRECTORY (dashboard_athletes.py). With DASHBOARD_API_URL +
+DASHBOARD_API_KEY (or a saved payload in DASHBOARD_ATHLETES_JSON) the build
+also reads the dashboard's list of athletes who belong on the website and
+merges it by Instagram handle. It changes the output only when
+NILTV_ATHLETES_FROM_DASHBOARD=1 (the prod gate); without it the list is read
+for the report and nothing else. With it:
+  - a listed record counts as cleared to publish (it still has to be
+    complete); its hand-written content is used as is
+  - a listed athlete with no record gets a generated page from the endpoint
+    fields: name, school, sport, class year, Instagram, profile picture.
+    Anything with no data is left off the page (no feed, no About, no empty
+    facts); there is no placeholder copy
+  - records the endpoint does not list are gated exactly as before
 """
 import io, json, os, re, sys, html, shutil
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from private_data import private_root, HOWTO
+import dashboard_athletes
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 PRIVATE = private_root()
@@ -65,7 +80,9 @@ RAIL_MAX = 10   # channel and network rails always fill to this many tiles
 MIN_FACTS = 3   # class year + at least two more
 MAX_WALL = 4    # wall photos: 1, 2 or 4 (3 drops to 2 so the grid stays square)
 FACT_KEYS = [('Class', 'class_year'), ('Position', 'position'), ('Team', 'team'), ('Hometown', 'hometown'),
-             ('Height', 'height'), ('High school', 'high_school')]
+             ('Height', 'height'), ('High school', 'high_school'), ('Campus', 'campus')]
+# generated (dashboard-only) athletes go live only with this switch on
+FROM_DASHBOARD = os.environ.get('NILTV_ATHLETES_FROM_DASHBOARD') == '1'
 
 def esc(s):
     return html.escape(s or '', quote=True).replace('&#x27;', '&rsquo;')
@@ -94,17 +111,19 @@ def socials_of(a):
     return [s for s in a.get('socials') or [] if s.get('url') and s.get('handle')]
 
 def ap_head(a):
-    sub = ['<b>%s</b>' % esc(a['sport'])]
+    # every line prints only when it has data (a generated record can lack
+    # school, sport or facts); a complete record prints all of them
+    sub = ['<b>%s</b>' % esc(a['sport'])] if val(a, 'sport') else []
     if val(a, 'position'): sub.append(esc(val(a, 'position')))
     if val(a, 'number'): sub.append('No. %s' % esc(val(a, 'number')))
     facts = facts_of(a)
     rows = ''.join('          <div class="fact"><div class="k">%s</div><div class="v">%s</div></div>\n' % (k, esc(v)) for k, v in facts)
-    return ('      <div class="ap-head">\n'
-            '        <p class="eyebrow">%s NIL Student Athlete</p>\n'
-            '        <h1>%s</h1>\n'
-            '        <p class="sub">%s</p>\n'
-            '        <div class="facts n%d">\n%s        </div>\n'
-            '      </div>' % (esc(a['school']), esc(a['name']), ' &middot; '.join(sub), len(facts), rows))
+    return ('      <div class="ap-head">\n' +
+            ('        <p class="eyebrow">%s NIL Student Athlete</p>\n' % esc(a['school']) if val(a, 'school') else '') +
+            '        <h1>%s</h1>\n' % esc(a['name']) +
+            ('        <p class="sub">%s</p>\n' % ' &middot; '.join(sub) if sub else '') +
+            ('        <div class="facts n%d">\n%s        </div>\n' % (len(facts), rows) if facts else '') +
+            '      </div>')
 
 def platcards(a):
     cards = ''
@@ -175,17 +194,23 @@ def about_section(a, wall_files):
 
 def wall_items(a):
     """1, 2 or 4 wall photos: a third photo would leave a hole in the 2-up grid."""
-    wall = (a['photos'].get('wall') or [])[:MAX_WALL]
+    wall = ((a.get('photos') or {}).get('wall') or [])[:MAX_WALL]
     return wall[:2] if len(wall) == 3 else wall
 
 # ---------------------------------------------------------------- photos
+def has_hero(a):
+    return bool(((a.get('photos') or {}).get('hero') or {}).get('file'))
+
 def copy_photos(a, outdir):
     """1.jpg = hero, 2..N = wall. Resized to <=1200px tall, JPEG q86. Returns
-    (hero_w, hero_h, [(file, pos), ...])."""
+    (hero_w, hero_h, [(file, pos), ...]); (None, None, []) with no hero."""
     from PIL import Image, ImageOps
     p = a['photos']; src = photo_dir(a)
     if os.path.isdir(outdir):
         shutil.rmtree(outdir)   # a photo dropped from the record must not linger
+    if not has_hero(a):
+        os.makedirs(os.path.dirname(outdir), exist_ok=True)   # the page folder, no photos folder
+        return None, None, []
     os.makedirs(outdir, exist_ok=True)
     items = [p['hero']] + wall_items(a)
     out = []; hero_wh = None
@@ -247,13 +272,24 @@ def missing(a):
                 out.append('photo file %s' % it['file'])
     return out
 
-def gate(athletes, onboarding, drafts=False):
-    """Split records into (publish, held) where held = [(record, reasons)]."""
+def missing_generated(a):
+    """A generated record needs a name and its Instagram; everything else on
+    its page shows only when the endpoint has it."""
+    return [k for k in ('slug', 'name') if not val(a, k)] + ([] if socials_of(a) else ['social handle'])
+
+def gate(athletes, onboarding, drafts=False, cleared=()):
+    """Split records into (publish, held) where held = [(record, reasons)].
+    cleared = slugs the dashboard directory lists (only passed when
+    NILTV_ATHLETES_FROM_DASHBOARD=1): they skip the onboarding check."""
     publish, held = [], []
     for a in athletes:
+        if a.get('_generated'):
+            why = missing_generated(a)
+            (held.append((a, why)) if why else publish.append(a))
+            continue
         why = missing(a)
         st = (onboarding.get(a.get('slug')) or {}).get('status')
-        if st != 'accepted' and not drafts:
+        if st != 'accepted' and not drafts and a.get('slug') not in cleared:
             why.insert(0, 'onboarding %s' % (st or 'not confirmed') + (' (Stripe not complete)' if st else ''))
         (held.append((a, why)) if why else publish.append(a))
     return publish, held
@@ -287,24 +323,48 @@ def review_strip(a, onboarding, why):
             % (REVIEW_CSS, 'open items' if items else 'no open items', '<ul>%s</ul>' % lis if lis else ''))
 
 # ---------------------------------------------------------------- build
+def school_sport(a):
+    return ' '.join(x for x in (val(a, 'school'), val(a, 'sport')) if x)
+
+def page_title(a):
+    if not a.get('_generated'):
+        return '%s | %s %s | NIL TV' % (a['name'], a['school'], a['sport'])
+    return ' | '.join(x for x in (a['name'], school_sport(a), 'NIL TV') if x)
+
+def page_description(a):
+    """A generated page's meta description is built from the fields it has."""
+    if not a.get('_generated'):
+        return a['description']
+    what = school_sport(a)
+    return ('%s is a %s athlete on NIL TV.' % (a['name'], what)) if what else ('%s is a NIL TV athlete.' % a['name'])
+
+def without_hero(page):
+    """No profile picture: drop the portrait frame (the name block takes the
+    full width) and the share image that would point at it."""
+    page = re.sub(r'\n<meta property="og:image"[^\n]*', '', page, count=1)
+    page = re.sub(r'      <div class="frame">\n.*?\n      </div>\n', '', page, count=1, flags=re.S)
+    return page.replace('<div class="ap-grid">', '<div class="ap-grid" style="grid-template-columns:1fr">', 1)
+
 def build_page(a, tpl, strip=''):
     outdir = os.path.join(ROOT, 'athletes', a['slug'])
     w, h, wall = copy_photos(a, os.path.join(outdir, 'photos'))
     reels = a.get('reels') or []
-    page = (tpl.replace('{{page_title}}', esc('%s | %s %s | NIL TV' % (a['name'], a['school'], a['sport'])))
+    page = (tpl.replace('{{page_title}}', esc(page_title(a)))
                .replace('{{name}}', esc(a['name']))
-               .replace('{{description}}', esc(a['description']))
+               .replace('{{description}}', esc(page_description(a)))
                .replace('{{slug}}', a['slug'])
                .replace('{{hero_w}}', str(w)).replace('{{hero_h}}', str(h))
-               .replace('{{hero_pos}}', a['photos']['hero']['pos'])
+               .replace('{{hero_pos}}', a['photos']['hero']['pos'] if has_hero(a) else '')
                .replace('{{ap_head}}', ap_head(a))
                .replace('{{platcards}}', platcards(a))
                .replace('{{feed_section}}', feed_section(a))
-               .replace('{{about_section}}', about_section(a, wall))
+               .replace('{{about_section}}', about_section(a, wall) if (a.get('about') or {}).get('paragraphs') else '')
                .replace('{{seed}}', reels[0]['id'] if reels else '')
                .replace('{{min_feed}}', str(MIN_FEED)).replace('{{min_more}}', str(MIN_MORE)).replace('{{rail_max}}', str(RAIL_MAX))
                .replace('{{mine}}', json.dumps({r['id']: 1 for r in reels})))
     assert '{{' not in page, 'unfilled placeholder in ' + a['slug']
+    if not has_hero(a):
+        page = without_hero(page)
     if strip:
         page = page.replace('<main>', strip + '<main>', 1)
     io.open(os.path.join(outdir, 'index.html'), 'w', encoding='utf-8', newline='\n').write(page)
@@ -472,7 +532,7 @@ def build_index(athletes, pills=None):
     s = re.sub(r'\n/\* ---- athlete directory \(build-athletes\.py\) ---- \*/.*?\n@media \(max-width:640px\)\{\.ath-grid[^\n]*\n', '\n', s, count=1, flags=re.S)
     s = s.replace('</style>', DIR_CSS + '</style>', 1)
     athletes = sorted(athletes, key=lambda a: (a['name'].split()[-1].lower(), a['name'].lower()))
-    schools = sorted({a['school'] for a in athletes}); sports = sorted({a['sport'] for a in athletes})
+    schools = sorted({a['school'] for a in athletes if val(a, 'school')}); sports = sorted({a['sport'] for a in athletes if val(a, 'sport')})
     def chips(kind, label, vals):
         # a filter with one option filters nothing, so it does not print
         if len(vals) < 2:
@@ -490,11 +550,16 @@ def build_index(athletes, pills=None):
     empty = 'No athletes match that filter yet.' if athletes else 'Athlete profiles open soon.'
     cards = ''
     for a in athletes:
+        # caption lines and the portrait print only when there is data for them
+        img = ('      <img src="/athletes/%s/photos/1.jpg" alt="%s" loading="lazy" style="object-position:%s">\n'
+               % (a['slug'], esc(a['name']), a['photos']['hero']['pos'])) if has_hero(a) else ''
+        school = val(a, 'school_card') or (a.get('school') if val(a, 'school') else '')   # school_card: shorter label for long names
+        lines = (['%s NIL Athlete' % esc(school)] if school else []) + ([esc(a['sport'])] if val(a, 'sport') else [])
         cards += ('    <a class="ath-card" href="/athletes/%s/" data-school="%s" data-sport="%s">\n'
-                  '      <img src="/athletes/%s/photos/1.jpg" alt="%s" loading="lazy" style="object-position:%s">\n'
-                  '      <div class="cap"><div class="nm">%s</div><div class="ss">%s NIL Athlete</div><div class="ss">%s</div>%s</div>\n'
-                  '    </a>\n' % (a['slug'], esc(a['school']), esc(a['sport']), a['slug'], esc(a['name']), a['photos']['hero']['pos'],
-                                  esc(a['name']), esc(val(a, 'school_card') or a['school']), esc(a['sport']),   # school_card: shorter label for long names
+                  '%s'
+                  '      <div class="cap"><div class="nm">%s</div>%s%s</div>\n'
+                  '    </a>\n' % (a['slug'], esc(a.get('school')), esc(a.get('sport')), img,
+                                  esc(a['name']), ''.join('<div class="ss">%s</div>' % x for x in lines),
                                   (pills or {}).get(a['slug'], '')))
     main = ('<main class="shelves">\n\n'
             '%s'
@@ -528,9 +593,14 @@ def build_index(athletes, pills=None):
     s2 = re.sub(r'<main class="shelves">.*?</main>', lambda m: main, s, count=1, flags=re.S)
     assert s2 != s or '<!-- ATHLETE DIRECTORY' in s, 'index: main block not replaced'
     io.open(INDEX, 'w', encoding='utf-8', newline='\n').write(s2)
-    index = [dict(slug=a['slug'], name=a['name'], school=a['school'], sport=a['sport'], classYear=val(a, 'class_year') or '',
-                  portrait='/athletes/%s/photos/1.jpg' % a['slug'], channel=(a.get('channel') or {}).get('id')) for a in athletes]
+    index = [dict(slug=a['slug'], name=a['name'], school=a.get('school') or '', sport=a.get('sport') or '', classYear=val(a, 'class_year') or '',
+                  portrait='/athletes/%s/photos/1.jpg' % a['slug'] if has_hero(a) else '', channel=(a.get('channel') or {}).get('id')) for a in athletes]
     io.open(os.path.join(ROOT, 'athletes', 'index.json'), 'w', encoding='utf-8', newline='\n').write(json.dumps(index, indent=1))
+
+def hand_built():
+    """Names of the hand-built page folders in the private data."""
+    src_root = os.path.join(PRIVATE, 'athletes')
+    return {n for n in os.listdir(src_root) if not n.startswith('_') and os.path.isdir(os.path.join(src_root, n))}
 
 def mirror_static(athletes):
     """Hand-built athlete pages: every <private>/athletes/<slug>/ that is not a
@@ -575,10 +645,37 @@ def main():
     onboarding = load_onboarding()
     if not onboarding and not drafts:
         print('build-athletes: no onboarding.json yet, so no athlete is cleared to publish (run sync-athlete-status.py)')
-    publish, held = gate(athletes, onboarding, drafts)
+    athletes, cleared = with_dashboard(athletes)
+    publish, held = gate(athletes, onboarding, drafts, cleared)
     report(publish, held)
     if '--report' in sys.argv:
+        dashboard_athletes.cleanup()
         return 0
+    try:
+        return build(athletes, onboarding, publish, held, drafts)
+    finally:
+        dashboard_athletes.cleanup()
+
+def with_dashboard(athletes):
+    """Merge the dashboard athlete directory when one is configured. Returns
+    (records, cleared slugs). Unchanged records and no clearance unless
+    NILTV_ATHLETES_FROM_DASHBOARD=1, so the output is the same as without it."""
+    entries = dashboard_athletes.load()
+    if entries is None:
+        return athletes, set()
+    cleared, generated, held = dashboard_athletes.merge(athletes, entries, hand_built(), photos=FROM_DASHBOARD)
+    print('dashboard: %d match existing records (%s), %d new' % (len(cleared), ', '.join(sorted(cleared)) or '-', len(generated)))
+    for a in generated:
+        print('dashboard: %s %s%s' % ('new page' if FROM_DASHBOARD else 'would get a new page:', a['slug'],
+                                      '' if has_hero(a) or not FROM_DASHBOARD else ' (no profile picture)'))
+    for h, why in held:
+        print('dashboard: no page for @%s | %s' % (h, why))
+    if not FROM_DASHBOARD:
+        print('dashboard: NILTV_ATHLETES_FROM_DASHBOARD is not 1, so the list is not applied (report only)')
+        return athletes, set()
+    return athletes + generated, cleared
+
+def build(athletes, onboarding, publish, held, drafts):
     if drafts:
         print('DRAFTS: onboarding gate skipped. Local preview only; never deploy this tree.')
     tpl = io.open(TEMPLATE, encoding='utf-8').read()
@@ -602,7 +699,9 @@ def build_review(athletes, onboarding, tpl):
     ok = []
     for a in athletes:
         why = missing(a)
-        if any(w.startswith('hero photo') or w.startswith('photo file') for w in why):
+        if a.get('_generated'):
+            why = missing_generated(a)
+        elif any(w.startswith('hero photo') or w.startswith('photo file') for w in why):
             print('skipped (no usable photos):', a['slug']); continue
         st = status_of(a, onboarding)
         ok.append((a, why, st))

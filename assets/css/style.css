@@ -488,6 +488,11 @@ footer{border-top:1px solid var(--border);padding:44px 48px 60px;color:var(--tex
   background:var(--bg-alt);border:1px solid var(--border);border-radius:8px;color:var(--text);outline:none;
 }
 .auth-field input:focus{border-color:var(--gold);}
+.auth-pass-wrap{position:relative;display:flex;}
+.auth-pass-wrap input{flex:1;min-width:0;padding-right:68px;}
+.auth-pass-toggle{position:absolute;right:6px;top:50%;transform:translateY(-50%);min-height:32px;padding:0 10px;border:0;border-radius:6px;background:transparent;color:var(--gold);font:700 12px/1 'Inter',sans-serif;letter-spacing:.5px;text-transform:uppercase;cursor:pointer;}
+.auth-pass-toggle:hover,.auth-pass-toggle:focus-visible{background:var(--bg);outline:none;}
+.auth-pass-toggle:focus-visible{box-shadow:0 0 0 2px var(--gold);}
 .auth-submit{justify-content:center;}
 .auth-assent{font-size:11.5px;color:var(--dim);text-align:center;margin:2px 0 0;line-height:1.5}
 .auth-assent a{color:var(--gold-bright)}
@@ -852,7 +857,7 @@ footer{border-top:1px solid var(--border);padding:44px 48px 60px;color:var(--tex
    ============================================================ */
 /* network ident card behind the poster while it loads */
 #hero-sizzle .fhv-frame{
-  background:#000 url('/assets/img/niltv-logo.webp') center/56% no-repeat;
+  background:#000 url('/assets/img/niltv-logo.webp') center/min(56%,156px) auto no-repeat;
 }
 
 /* ============================================================
@@ -1462,7 +1467,7 @@ a.chan-tile:hover{border-color:rgba(217,178,91,.45);}
   display:grid;grid-template-columns:auto 1fr minmax(280px,360px);
   gap:56px;align-items:start;
 }
-.foot-brand .logo img{height:52px;}
+.foot-brand .logo img{height:50px;}
 .foot-socials{display:flex;gap:12px;margin-top:18px;}
 .foot-socials a{
   width:36px;height:36px;border:1px solid var(--border);
@@ -1491,3 +1496,34 @@ a.chan-tile:hover{border-color:rgba(217,178,91,.45);}
 .amb-row{max-width:var(--maxw);margin:0 auto;padding-bottom:40px;}
 .amb-row .amb-tile{flex:0 0 190px;aspect-ratio:3/4;}
 @media (max-width:560px){.amb-row .amb-tile{flex-basis:150px;}}
+
+/* Password strength meter and requirement checklist (new-password fields). */
+.pw-meter{display:flex;flex-direction:column;gap:6px;margin-top:-2px;text-transform:none;letter-spacing:0;}
+.pw-bars{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;}
+.pw-bars span{height:4px;border-radius:2px;background:rgba(255,255,255,.12);transition:background-color .2s;}
+.pw-meter[data-level="0"] .pw-bars span:nth-child(-n+1){background:#E5484D;}
+.pw-meter[data-level="1"] .pw-bars span:nth-child(-n+2){background:#F2994A;}
+.pw-meter[data-level="2"] .pw-bars span:nth-child(-n+3){background:#E2C044;}
+.pw-meter[data-level="3"] .pw-bars span{background:#30A46C;}
+.pw-label{margin:0;font-size:12.5px;font-weight:700;color:var(--text-dim,#a1a1aa);}
+.pw-meter[data-level="0"] .pw-label{color:#E5484D;}
+.pw-meter[data-level="1"] .pw-label{color:#F2994A;}
+.pw-meter[data-level="2"] .pw-label{color:#E2C044;}
+.pw-meter[data-level="3"] .pw-label{color:#30A46C;}
+.pw-reqs{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;}
+.pw-req{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:#E5484D;}
+.pw-req.is-met{color:#30A46C;}
+.pw-box{width:15px;height:15px;flex:none;}
+
+/* Busy buttons: a spinner beside the label while a request runs. */
+@keyframes niltv-spin{to{transform:rotate(360deg);}}
+.is-busy{cursor:progress;}
+.is-busy::after{content:"";display:inline-block;width:.95em;height:.95em;margin-left:.6em;vertical-align:-.15em;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:niltv-spin .7s linear infinite;}
+@media (prefers-reduced-motion:reduce){.is-busy::after{animation-duration:1.6s;}}
+
+/* Account panel: slim gold scrollbar on a clear track. */
+.auth-box.account-box,.auth-box.account-box *{scrollbar-width:thin;scrollbar-color:var(--gold,#D3B368) transparent;}
+.auth-box.account-box::-webkit-scrollbar,.auth-box.account-box *::-webkit-scrollbar{width:6px;height:6px;}
+.auth-box.account-box::-webkit-scrollbar-track,.auth-box.account-box *::-webkit-scrollbar-track{background:transparent;}
+.auth-box.account-box::-webkit-scrollbar-thumb,.auth-box.account-box *::-webkit-scrollbar-thumb{background:var(--gold,#D3B368);border-radius:3px;}
+.auth-box.account-box::-webkit-scrollbar-button{display:none;}

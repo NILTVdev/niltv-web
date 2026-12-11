@@ -1,0 +1,24 @@
+{
+  "_notes": "Synthetic athletes only. Shape of GET /api/athlete-directory/website. Used by build_athletes_dashboard_test.py; __PHOTO__ is replaced with a generated test image.",
+  "generated_at": "2026-12-01T12:00:00Z",
+  "athletes": [
+    {"key": "t-held", "display_name": "Testa Heldrecord", "ig_handle": "testa.newhandle", "other_handles": ["@testa_held"],
+     "school": "Sample State", "sport": "Rowing", "year": "Junior", "campus": "sample-state",
+     "profile_pic_url": null, "announced_at": "2026-10-02T00:00:00Z", "followers": 1200},
+    {"key": "t-new-1", "display_name": "Nova Example", "ig_handle": "nova.example", "other_handles": [],
+     "school": "Fixture University", "sport": "Fencing", "year": "Sophomore", "campus": "Fixture Tech",
+     "profile_pic_url": "__PHOTO__", "announced_at": "2026-10-05T00:00:00Z", "followers": 900},
+    {"key": "t-new-2", "display_name": null, "ig_handle": "@only.a.handle", "other_handles": [],
+     "school": null, "sport": null, "year": null, "campus": null,
+     "profile_pic_url": null, "announced_at": "2026-10-06T00:00:00Z", "followers": null},
+    {"key": "t-same-a", "display_name": "Sam Twin", "ig_handle": "samtwin.one", "other_handles": [],
+     "school": "Sample State", "sport": "Golf", "year": null, "campus": null,
+     "profile_pic_url": null, "announced_at": "2026-10-07T00:00:00Z", "followers": 10},
+    {"key": "t-same-b", "display_name": "Sam Twin", "ig_handle": "samtwin.two", "other_handles": [],
+     "school": "Fixture University", "sport": "Golf", "year": null, "campus": null,
+     "profile_pic_url": null, "announced_at": "2026-10-08T00:00:00Z", "followers": 10},
+    {"key": "t-clash", "display_name": "Pat Published", "ig_handle": "different.person", "other_handles": [],
+     "school": "Elsewhere College", "sport": "Track", "year": null, "campus": null,
+     "profile_pic_url": null, "announced_at": "2026-10-09T00:00:00Z", "followers": 5}
+  ]
+}

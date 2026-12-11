@@ -4,14 +4,14 @@
 # re-run the classification to refresh. There is no collab rail: too few
 # items carry collab tags.
 # The hype, grind, road and brand rails are PARKED - their data stays
-# below for a quick re-add; only the keys listed here render.
-# The HOMEPAGE renders the Timeless Category rails (HOME_CATEGORIES, at the
-# bottom of this file). The sport rails are PARKED too: SPORT_RAILS keeps
-# their keys for a quick re-add. Featured keeps the athlete-lifestyle
-# rails (media day, gear, day in the life) since those are featured content.
+# below for a quick re-add; only the keys page-rails.json lists render.
+# The HOMEPAGE renders the Timeless Category rails (cat-*, at the bottom of
+# this file) that page-rails.json home.categoryRails lists. The
+# sport rails are PARKED too: SPORT_RAILS keeps their keys for a quick
+# re-add. Featured shows the athlete-lifestyle rails page-rails.json
+# featured.themedRails lists (media day, gear, day in the life).
 SPORT_RAILS = ["sport-baseball", "sport-track", "sport-lacrosse", "sport-soccer",
                "sport-basketball", "sport-golf", "sport-volleyball", "sport-softball"]
-FEAT_THEMED = ["mediaday", "gearhaul", "ditl"]
 THEMED = {
   'grind': ('The Grind', 'Reps, lifts, bullpens. The work before the wins.', [
     ('tbtv-DVXDuOtDyIi', 'TrueBlue TV', 'A closer look at an ACC pitcher\'s pre-game routine'),
@@ -310,11 +310,11 @@ THEMED = {
 # pinned-lists.json (read by pinned_lists.py).
 
 # ---- CATEGORY RAILS (generated) ----
-# Timeless Categories: one rail per category, rendered in this order on the
-# homepage. A rail shows once it has 8 playable clips that no earlier rail on
+# Timeless Categories: one rail per category; page-rails.json
+# home.categoryRails picks which show on the homepage. A rail shows once it has
+# home.categoryMinCards (8) playable clips that no earlier rail on
 # the page claimed, so thin categories (Home, Games, ...) stay hidden until
 # they fill. Generated from the category tagging; hand-edit freely.
-HOME_CATEGORIES = ["cat-music", "cat-romance", "cat-competitions", "cat-comedy", "cat-food", "cat-style", "cat-home", "cat-games", "cat-storytelling", "cat-transformations", "cat-relationships", "cat-bts", "cat-community"]
 THEMED.update({
   "cat-music": ("Music", "", [
     ("ig-18115553744471923", "NIL TV", "the best concert i’ve been to yettt alo lululemon eatwellatx"),

@@ -6,8 +6,9 @@ new uploads do, without regenerating whole pages. It rewrites only the cards
 inside these rails and leaves every other byte of the page alone:
 
   featured/index.html  "New This Week": the newest clips on the network, then
-                       recent clips spread across channels (at most 2 per
-                       channel). Clips shown elsewhere on the page are skipped.
+                       recent clips spread across channels (how many, and
+                       how far back, are in page-rails.json). Clips shown
+                       elsewhere on the page are skipped.
   channels/index.html  every channel rail (the ones with a See All link to
                        /channels/<slug>/): that channel's newest clips, as
                        many as channels-hub.json "count" says.
@@ -37,11 +38,18 @@ NETWORK_SKIP = {"ch-nilstar", "ch-esports"}
 # channel id -> page slug (same rule as build-pages.mjs CHANNEL_SLUGS)
 SLUG_OVERRIDES = {"ch-trueblue": "truebluetv"}
 
-FEATURED_NEW = 10       # newest first
-FEATURED_SPREAD = 8     # then channel-diverse picks
-FEATURED_FLOOR = 8      # fewer than this and the rail keeps its cards
-SPREAD_DAYS = 21
-SPREAD_PER_CHANNEL = 2
+# Featured New This Week settings come from page-rails.json, the same file
+# build-sections.py builds the page from (see page_rails.py).
+sys.path.insert(0, HERE)
+import page_rails  # noqa: E402
+
+_NEW_THIS_WEEK = page_rails.load()["featured"]
+FEATURED_NEW = _NEW_THIS_WEEK["new"]                 # newest first
+FEATURED_SPREAD = _NEW_THIS_WEEK["spread"]           # then channel-diverse picks
+FEATURED_FLOOR = _NEW_THIS_WEEK["min_cards"]         # fewer than this and the rail keeps its cards
+SPREAD_DAYS = _NEW_THIS_WEEK["spread_days"]
+SPREAD_PER_CHANNEL = _NEW_THIS_WEEK["spread_per_channel"]
+JUST_ADDED_DAYS = _NEW_THIS_WEEK["just_added_days"]
 
 
 def _load_json(name, default):
@@ -181,7 +189,7 @@ def refresh_featured(html, feed, now):
     picks = newest + spread
     if len(picks) < FEATURED_FLOOR:
         return html, "featured New This Week: only %d clips, kept the current cards" % len(picks)
-    cells = [reel_cell(it, "Just Added" if (i == 0 and days_old(it, now) <= 7) else None)
+    cells = [reel_cell(it, "Just Added" if (i == 0 and days_old(it, now) <= JUST_ADDED_DAYS) else None)
              for i, it in enumerate(picks)]
     sec = replace_rail(m.group(0), cells)
     return html[:m.start()] + sec + html[m.end():], "featured New This Week: %d cards (newest %s)" % (

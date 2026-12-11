@@ -276,12 +276,6 @@ def network_latest(n=10):
 # page-deduped via exclude. Both Trending rails feed from here.
 def _canon(vid):
     return POSTER_DUPES.get(vid, vid)
-SERIES_IDS = {"tbtv-DVbUNKQERl1", "tbtv-DVxAxL8DyCo", "tbtv-DWZwBSNhS6R",
-              "tbtv-DWuADuEkdY5", "tbtv-DX9pD_jRvG4", "tbtv-DXFbRbEAdKJ",
-              "tbtv-DXPYxm2EbyW", "tbtv-DXFxLkBk08Q", "tbtv-DXKNvGdDh5n",
-              "tbtv-DT_OGfyE3tJ", "tbtv-DU60ehtE-DU", "tbtv-DUHPUPxE12I",
-              "tbtv-DUWYUkJkx2m", "tbtv-DUjI-QsE3ZH", "tbtv-DVY-U_sE754",
-              "ig-17908049181280440", "c-meet-freshman", "tbtv-DYkyFXvSDjT", "tbtv-DXXadIQk-Ti", "ig-17942549967185006", "tbtv-DW4wt_Ykx1v", "tbtv-DWnGV6FkphB", "tbtv-DU_bYSkkv3p", "tbtv-DU1etbuETV7"}
 def trending_items(n=7, days=21, per_channel=2, exclude=None):
     ex = {_canon(v) for v in (exclude or set())}
     out, per = [], {}
@@ -316,12 +310,20 @@ def cells_ids(cells):
 import os as _os
 _tns = {}
 exec(io.open(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "themed_rails.py"), encoding="utf-8").read(), _tns)
-THEMED, HOME_THEMED, FEAT_THEMED = _tns["THEMED"], _tns["HOME_CATEGORIES"], _tns["FEAT_THEMED"]
+THEMED = _tns["THEMED"]
+# Which rails the homepage and Featured show, and how the live ones fill,
+# are in page-rails.json (see page_rails.py); refresh_rails.py reads the
+# same file, so a deploy refresh fills New This Week the same way.
+import page_rails as _page_rails
+_PR = _page_rails.load(themed_keys=set(THEMED))
+HOME_THEMED = _PR["home"]["category_rails"]
+FEAT_THEMED = _PR["featured"]["themed_rails"]
+SERIES_IDS = set(_PR["home"]["hero_series_ids"])
 # Trending, Sponsored and The Auditions are hand-picked lists in
 # pinned-lists.json (see pinned_lists.py).
 import pinned_lists as _pinned
 _PINNED = _pinned.load()
-RAIL_FLOOR = 8   # an editorial carousel never shows with fewer cells
+RAIL_FLOOR = _PR["home"]["category_min_cards"]   # an editorial carousel never shows with fewer cells
 def themed_shelf(key, gold=False, exclude=None, floor=0):
     # exclude: canonical ids already claimed by earlier rails on the same
     # page (the featured live rails claim first) - a curated
@@ -472,9 +474,9 @@ def refresh_home():
         used |= {_canon(v) for v, _, _ in pinned}
         reel_html = "\n".join(reel_cell(v, c, tt) for v, c, tt in pinned)
     else:
-        latest = [it for it in network_latest(40) if _canon(it["id"]) not in used][:9]
+        latest = [it for it in network_latest(40) if _canon(it["id"]) not in used][:_PR["home"]["trending_fallback_count"]]
         reel_html = "\n".join(dedupe_cells([item_cell(it, chan=it.get("_chan"),
-            tag=("Just Added" if (i == 0 and days_old(it) <= 7) else None))
+            tag=("Just Added" if (i == 0 and days_old(it) <= _PR["home"]["trending_just_added_days"]) else None))
             for i, it in enumerate(latest)]))
 
     t = _re.sub(r"<!-- AUTORAIL:reels -->.*?<!-- /AUTORAIL:reels -->",
@@ -756,33 +758,25 @@ page("channels", "Channels",
     _hub_rails)
 
 # ================= FEATURED =================
-reels = [
-    reel_cell("ig-17961794499169577", "NIL TV", "Missing Zoey Zubich already", "0:05", "Just Added"),
-
-    reel_cell("ig-18275620366295532", "Dore City TV", "Back up and at em in less than a month", "0:28"),
-    reel_cell("ig-18004077713755504", "Chapel Hill TV", "Always in a silly goofy mood", "0:14"),
-    reel_cell("tbtv-DYkgWILp9ga", "TrueBlue TV", "Who doesn't love a good long toss?", "0:44"),
-    reel_cell("ig-18109119643888008", "College Station TV", "Get ready with Salt and Peppa", "0:23"),
-
-    reel_cell("tbtv-DYmqvT-vf5k", "TrueBlue TV", "All about who you share these moments with", "0:28"),
-
-    reel_cell("ig-17902243089530973", "Dore City TV", "We did it - first game coming soon", "0:29"),
-    reel_cell("ig-18090211613394406", "NIL TV", "Got told my room was boring - so I decorated", "0:15"),
-]
+# Featured's Editor's Picks: page-rails.json featured.newThisWeek.editorsPicks
+reels = [reel_cell(v, c, t, d, tag) for v, c, t, d, tag in _PR["featured"]["editors_picks"]]
 # featured page dedupe (sized for the 24-card rails): claim order
 # MATCHES render order - hero + Editor's Picks, then the live New This
 # Week and Trending get first pick of the fresh pool, and the big curated
 # rails filter out whatever the live rails claimed (a 24-card rail losing a
 # card or two beats New This Week flipping to "Latest on the Network"
 # because curated lists swallowed every fresh clip).
-_feat_used = {_canon("ig-17961794499169577")}
-_nw_items = [it for it in network_latest(40) if _canon(it["id"]) not in _feat_used][:10]
+_FEAT = _PR["featured"]
+_hero_id, _hero_kicker, _hero_title = _FEAT["hero"]
+_feat_used = {_canon(_hero_id)}
+_nw_items = [it for it in network_latest(40) if _canon(it["id"]) not in _feat_used][:_FEAT["new"]]
 _feat_used |= {_canon(it["id"]) for it in _nw_items}
-_tr_items = trending_items(8, exclude=_feat_used)
+_tr_items = trending_items(_FEAT["spread"], days=_FEAT["spread_days"],
+                           per_channel=_FEAT["spread_per_channel"], exclude=_feat_used)
 _feat_used |= {_canon(it["id"]) for it in _tr_items}
 # New This Week + Trending + Editor's Picks merged into ONE vertical rail
 _merged = dedupe_cells(
-    [item_cell(it, chan=it.get("_chan"), tag=("Just Added" if (i == 0 and days_old(it) <= 7) else None))
+    [item_cell(it, chan=it.get("_chan"), tag=("Just Added" if (i == 0 and days_old(it) <= _FEAT["just_added_days"]) else None))
      for i, it in enumerate(_nw_items)]
     + [item_cell(it, chan=it.get("_chan")) for it in _tr_items]
     + list(reels))
@@ -793,8 +787,8 @@ page("featured", "Featured",
         '<h1 class="hero-title ht-sm ht-feat">NIL TV Athletes<br>Creating Content Their Way</h1>',
         meta_row(None, "New Drops Daily"),
         "",
-        watch_btn("ig-17961794499169577", "Our Athletes", "Missing Zoey Zubich already"),
-        CDN + "/video/ig-17961794499169577/poster.jpg", reel="ig-17961794499169577", bleed=True, copy_cls="hc-wide"),
+        watch_btn(_hero_id, _hero_kicker, _hero_title),
+        CDN + "/video/%s/poster.jpg" % _hero_id, reel=_hero_id, bleed=True, copy_cls="hc-wide"),
     [shelf("New This Week", "", _merged, gold=True)]
     + [themed_shelf(k, exclude=_feat_used) for k in FEAT_THEMED])
 

@@ -38,6 +38,13 @@ Generators for the cinema-look pages. Run them from the repo root.
   Trending and Sponsored Content, and the competitions page's Auditions. Read
   by `pinned_lists.py`; each list's `_notes` say how it is picked. Tests:
   `python -m unittest scripts/builders/pinned_lists_test.py`.
+- `page-rails.json` - which rails the homepage and Featured page show (the
+  category and themed rail keys, Featured's hero and Editor's Picks) and how
+  Featured's live New This Week fills. `build-sections.py` and
+  `refresh_rails.py` both read it through `page_rails.py`, so a deploy
+  refresh fills the rail the same way a full build does. A key that
+  `themed_rails.py` doesn't define fails the build. Tests:
+  `python -m unittest scripts/builders/page_rails_test.py`.
 
 Rules:
 

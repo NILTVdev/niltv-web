@@ -1534,8 +1534,14 @@ window.NILTV = (function () {
     window.matchMedia("(hover: hover)").matches &&
     !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+  // YouTube-only episodes (scripts/link-youtube.ts in the app repo) have no
+  // file of ours; they play on their watch page through YouTube's player.
+  function isYouTubeOnly(item) {
+    return !!item && typeof item.id === "string" && item.id.indexOf("yt-") === 0;
+  }
+
   function addHoverPreview(wrap, item) {
-    if (!canHoverPreview) return;
+    if (!canHoverPreview || isYouTubeOnly(item)) return;
     var timer = null, vid = null;
     wrap.addEventListener("mouseenter", function () {
       timer = setTimeout(function () {
@@ -2093,6 +2099,7 @@ window.NILTV = (function () {
   // Append an item to the live feed (dedup by id); used for the initial list
   // and for the API's related[] recommendations as they stream in.
   function pushItem(item) {
+    if (isYouTubeOnly(item)) return;
     if (!item || !item.id || seenIds[item.id]) return;
     seenIds[item.id] = true;
     var idx = playerList.length;
@@ -2251,6 +2258,13 @@ window.NILTV = (function () {
   }
 
   function openPlayer(list, startIdx) {
+    if (isYouTubeOnly(list[startIdx])) {
+      location.href = "/watch/" + encodeURIComponent(list[startIdx].id) + "/";
+      return;
+    }
+    var start = list[startIdx];
+    list = list.filter(function (it) { return !isYouTubeOnly(it); });
+    startIdx = Math.max(0, list.indexOf(start));
     ensurePlayer();
     playerScroll.textContent = "";
     recRail.textContent = "";
@@ -2375,53 +2389,161 @@ window.NILTV = (function () {
   }
 
   /* ══ Watch page (/watch/{id}) ════════════════════════════ */
+  /* One layout per picture shape (12/14):
+       horizontal  16:9 player, details under it, Up Next owns the right column
+       vertical    9:16 player with details beside it, Up Next as a row below
+     A clip that is also on the NIL TV YouTube channel plays through YouTube's
+     player (shape = the YouTube version's); everything else plays our file. */
+
+  // the shape the web plays: the YouTube version's when there is one
+  function playedShape(item) {
+    if (item.youtubeId) return item.youtubeOrientation || "horizontal";
+    return item.orientation || "vertical";
+  }
+
+  // Series, so Up Next leads with the same show
+  var SERIES_RES = [
+    [/trivia/i, "trivia"], [/guess the (movie|song)/i, "guess"], [/^how to\b/i, "howto"],
+    [/nil ?star (finalist|audition)|nilstar/i, "nilstar"], [/vlogmas/i, "vlogmas"],
+    [/media day/i, "mediaday"], [/day in (the|my) life/i, "ditl"]
+  ];
+  function seriesOf(title) {
+    for (var i = 0; i < SERIES_RES.length; i++) if (SERIES_RES[i][0].test(title || "")) return SERIES_RES[i][1];
+    return "";
+  }
+
+  // Instagram captions on our own page: mojibake, the title repeated as the
+  // first sentence, "link in bio" lines and hashtags all go.
+  var MOJIBAKE = {
+    "â€™": "’", "â€˜": "‘", "â€œ": "“",
+    "â€\u009d": "”", "â€“": "–", "â€”": "—",
+    "â€¦": "…", "Ã©": "é"
+  };
+  function fixMojibake(s) {
+    s = String(s || "");
+    for (var k in MOJIBAKE) s = s.split(k).join(MOJIBAKE[k]);
+    return s;
+  }
+  function cleanCaption(desc, title) {
+    var d = fixMojibake(desc).trim(), t = fixMojibake(title).trim();
+    if (t && d.toLowerCase().indexOf(t.toLowerCase()) === 0) d = d.slice(t.length).replace(/^[\s.!:\-–—]+/, "");
+    d = d.replace(/[^.!?\n]*\b(link in (our |my )?bio|full video (now )?on youtube|watch (the )?full (video|episode))\b[^.!?\n]*[.!?]?/gi, "");
+    d = d.replace(/(^|\s)#[\wÀ-ɏ]+/g, " ");
+    return d.replace(/[ \t]{2,}/g, " ").replace(/\s+([.!?,])/g, "$1").replace(/\n{3,}/g, "\n\n").trim();
+  }
+
+  function youtubeFrame(frame, id) {
+    var f = document.createElement("iframe");
+    // www.youtube.com is the frame-src the site CSP allows (not -nocookie)
+    f.src = "https://www.youtube.com/embed/" + encodeURIComponent(id) + "?rel=0&playsinline=1";
+    f.title = "YouTube video player";
+    f.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";
+    f.referrerPolicy = "strict-origin-when-cross-origin";
+    f.allowFullscreen = true;
+    frame.appendChild(f);
+  }
+
+  function upNextCard(item, rows) {
+    var shape = playedShape(item);
+    var a = el("a", "un-card " + (shape === "horizontal" ? "un-wide" : "un-tall"));
+    a.href = "/watch/" + encodeURIComponent(item.id) + "/";
+    var th = el("span", "th");
+    var img = document.createElement("img");
+    img.loading = "lazy"; img.alt = "";
+    // a 16:9 YouTube episode shows YouTube's thumbnail, not our 9:16 poster
+    img.src = item.youtubeId && shape === "horizontal" ? "https://i.ytimg.com/vi/" + item.youtubeId + "/hqdefault.jpg" : (item.thumbUrl || "");
+    th.appendChild(img);
+    if (!rows && item.duration != null) th.appendChild(el("span", "dur", fmtDuration(item.duration)));
+    a.appendChild(th);
+    var tx = el("span", "tx");
+    tx.appendChild(el("span", "tt", fixMojibake(item.title)));
+    var sub = [item.channelName || ""];
+    if (item.duration != null) sub.push(fmtDuration(item.duration));
+    if (rows) tx.appendChild(el("span", "sb", sub.filter(Boolean).join(" · ")));
+    a.appendChild(tx);
+    return a;
+  }
 
   function renderWatch(contentId) {
     var mount = document.getElementById("watch-mount");
     if (!mount) return;
     api("/v1/content/" + encodeURIComponent(contentId)).then(function (detail) {
-      document.title = detail.title + " - " + detail.channelName + " | NIL TV";
+      var title = fixMojibake(detail.title);
+      document.title = title + " - " + detail.channelName + " | NIL TV";
       mount.textContent = "";
-      var layout = el("div", "watch-layout");
+      mount.classList.add("ws");
+      var shape = playedShape(detail);
+      var wide = shape === "horizontal";
+      var stage = el("div", "ws-stage " + (wide ? "h" : "v"));
 
-      var left = el("div", "watch-video");
-      inlineVideo(left, contentId, { poster: detail.thumbUrl });
-      layout.appendChild(left);
+      // player
+      var player = el("div", "ws-player " + (wide ? "wide" : "tall"));
+      if (detail.youtubeId) {
+        player.classList.add("yt");
+        youtubeFrame(player, detail.youtubeId);
+      } else if (detail.provider === "hls") {
+        player.classList.add("ours");
+        inlineVideo(player, contentId, { poster: detail.thumbUrl });
+      } else {
+        // legacy embed without a YouTube id: link out
+        var out = el("a", "ws-linkout", "Watch on the original platform");
+        out.href = detail.playbackUrl; out.target = "_blank"; out.rel = "noopener";
+        player.appendChild(out);
+      }
+      stage.appendChild(player);
 
-      var info = el("div", "watch-info");
-      var chanLink = el("a", "watch-kicker", detail.channelName);
-      chanLink.href = "/channels/" + channelSlug(detail.channelId) + "/";
-      info.appendChild(chanLink);
-      info.appendChild(el("h1", "watch-title", detail.title));
-      var metaBits = [];
-      if (detail.duration != null) metaBits.push(fmtDuration(detail.duration));
-      if (detail.likes) metaBits.push(detail.likes + (detail.likes === 1 ? " like" : " likes"));
-      if (metaBits.length) info.appendChild(el("div", "watch-meta", metaBits.join(" · ")));
-      if (detail.creator) {
-        var cr = el("div", "watch-creator");
+      // details
+      var info = el("div", "ws-info");
+      var kicker = el("a", "ws-kicker", detail.channelName);
+      kicker.href = "/channels/" + channelSlug(detail.channelId) + "/";
+      info.appendChild(kicker);
+      info.appendChild(el("h1", "ws-title", title));
+      var meta = [wide ? "Episode" : "Short"];
+      if (detail.duration != null) meta.push(fmtDuration(detail.duration));
+      if (detail.likes) meta.push(detail.likes + (detail.likes === 1 ? " like" : " likes"));
+      info.appendChild(el("div", "ws-meta", meta.join(" · ")));
+      var c = detail.creator;
+      // the channel's own pseudo-profile is not a creator credit worth a row
+      if (c && c.name && c.name !== detail.channelName) {
+        var cr = el("div", "ws-creator");
         var av = el("span", "ath-avatar");
-        if (detail.creator.avatarUrl) {
+        if (c.avatarUrl) {
           var ci = document.createElement("img");
-          ci.src = detail.creator.avatarUrl; ci.alt = "";
+          ci.src = c.avatarUrl; ci.alt = "";
           av.appendChild(ci);
         } else {
-          av.textContent = initials(detail.creator.name);
+          av.textContent = initials(c.name);
         }
         cr.appendChild(av);
-        var ct = el("span", "watch-creator-text");
-        ct.appendChild(el("span", "watch-creator-name", detail.creator.name));
-        ct.appendChild(el("span", "watch-creator-sub", detail.creator.school + " · " + detail.creator.sport));
+        var ct = el("span", "ws-creator-text");
+        ct.appendChild(el("b", null, c.name));
+        var subLine = [c.school, c.sport].filter(Boolean).join(" · ");
+        if (subLine) ct.appendChild(el("small", null, subLine));
         cr.appendChild(ct);
         info.appendChild(cr);
       }
-      if (detail.description) {
-        info.appendChild(el("p", "watch-desc", detail.description));
+      var desc = cleanCaption(detail.description, detail.title);
+      if (desc) {
+        var p = el("p", "ws-desc", desc);
+        info.appendChild(p);
+        requestAnimationFrame(function () {
+          if (p.scrollHeight > p.clientHeight + 4) {
+            var more = el("button", "ws-more", "More");
+            more.type = "button";
+            more.addEventListener("click", function () {
+              var open = p.classList.toggle("open");
+              more.textContent = open ? "Less" : "More";
+            });
+            p.parentNode.insertBefore(more, p.nextSibling);
+          }
+        });
       }
-      var actions = el("div", "btn-row");
+      var actions = el("div", "ws-actions");
       var shareBtn = el("button", "btn btn-ghost", "Share");
+      shareBtn.type = "button";
       shareBtn.addEventListener("click", function () {
         var url = location.origin + "/watch/" + encodeURIComponent(contentId) + "/";
-        if (navigator.share) navigator.share({ title: detail.title, url: url }).catch(function () {});
+        if (navigator.share) navigator.share({ title: title, url: url }).catch(function () {});
         else if (navigator.clipboard) navigator.clipboard.writeText(url).then(function () {
           shareBtn.textContent = "Link Copied";
           setTimeout(function () { shareBtn.textContent = "Share"; }, 1400);
@@ -2429,19 +2551,24 @@ window.NILTV = (function () {
       });
       actions.appendChild(shareBtn);
       info.appendChild(actions);
-      layout.appendChild(info);
-      mount.appendChild(layout);
+      stage.appendChild(info);
 
-      if (detail.related && detail.related.length) {
-        var sec = el("section", "section");
-        var head = el("div", "section-head");
-        head.appendChild(el("h2", "section-title", "Up Next"));
-        sec.appendChild(head);
-        mount.appendChild(sec);
-        var grid = el("div", "watch-grid");
-        detail.related.forEach(function (it) { grid.appendChild(linkCard(it)); });
-        mount.appendChild(grid);
+      // Up Next: same series first, then the same shape, then API order
+      var related = (detail.related || []).slice();
+      if (related.length) {
+        var series = seriesOf(detail.title);
+        related = related.map(function (it, i) {
+          var w = (series && seriesOf(it.title) === series ? 2 : 0) + (playedShape(it) === shape ? 1 : 0);
+          return { it: it, w: w, i: i };
+        }).sort(function (a, b) { return b.w - a.w || a.i - b.i; }).map(function (x) { return x.it; });
+        var up = el("section", "ws-up");
+        up.appendChild(el("h2", null, "Up Next"));
+        var list = el("div", wide ? "un-rows" : "un-grid");
+        related.forEach(function (it) { list.appendChild(upNextCard(it, wide)); });
+        up.appendChild(list);
+        stage.appendChild(up);
       }
+      mount.appendChild(stage);
     }).catch(function () {
       mount.innerHTML = "";
       var state = el("div", "watch-missing");

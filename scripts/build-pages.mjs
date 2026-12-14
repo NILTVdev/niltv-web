@@ -137,7 +137,9 @@ function watchPage(detail) {
     thumbnailUrl: detail.thumbUrl,
     uploadDate: detail.publishedAt,
     duration: isoDuration(detail.duration),
-    contentUrl: detail.playbackUrl,
+    // YouTube-only episodes (provider "embed") have no file of ours
+    contentUrl: ytOnly(detail) ? undefined : detail.playbackUrl,
+    embedUrl: detail.youtubeId ? `https://www.youtube.com/embed/${detail.youtubeId}` : undefined,
     url,
   };
   Object.keys(ld).forEach((k) => ld[k] === undefined && delete ld[k]);
@@ -146,9 +148,9 @@ function watchPage(detail) {
     desc,
     canonical: url,
     image: detail.thumbUrl || `${ORIGIN}/assets/img/og-card.png`,
-    extra: `<meta property="og:video" content="${esc(detail.playbackUrl)}">
+    extra: `${ytOnly(detail) ? "" : `<meta property="og:video" content="${esc(detail.playbackUrl)}">
 <meta property="og:video:type" content="video/mp4">
-<script type="application/ld+json">${JSON.stringify(ld)}</script>`,
+`}<script type="application/ld+json">${JSON.stringify(ld)}</script>`,
     body: `<main class="watch-page" id="watch-mount">
   <noscript><p style="padding:120px 24px;">Watch ${esc(detail.title)} on NIL TV - ${esc(detail.channelName)}.</p></noscript>
 </main>`,
@@ -188,6 +190,11 @@ const fmtDur = (sec) => (sec == null ? null : `${Math.floor(sec / 60)}:${String(
 let POSTER_FILLS = new Set();
 try { POSTER_FILLS = new Set(JSON.parse(await readFile(new URL("./builders/poster-fills.json", import.meta.url), "utf8"))); } catch {}
 const posterUrl = (id) => `${API}/video/${id}/poster${POSTER_FILLS.has(id) ? "-fill" : ""}.jpg`;
+// YouTube-only episodes (yt- ids, provider "embed"; scripts/link-youtube.ts in
+// the app repo) have no file or poster of ours. They get a watch page that
+// plays through YouTube, and stay out of the reel rails and the channel hero,
+// which play our master.mp4.
+const ytOnly = (d) => d.provider === "embed" || String(d.id).startsWith("yt-");
 
 const reelCell = (d, chName, tag) => {
   let extra = tag ? `\n        <span class="tile-tag">${tag}</span>` : "";
@@ -233,7 +240,7 @@ function channelPage(ch, slug, details) {
 
   let body;
   let heroId = null;
-  if (!details.length) {
+  if (!details.some((d) => !ytOnly(d))) {
     body = `<section class="hero hero-sm" id="hero" style="min-height:0">
   <div class="hero-slide vslide on" style="min-height:0">
     <div class="hero-copy" style="margin:120px 0 8px">
@@ -256,9 +263,10 @@ function channelPage(ch, slug, details) {
 </main>`;
   } else {
     const pin = CHANNEL_FEATURED[ch.id];
-    const pinned = pin ? details.find((d) => d.id === pin) : null;
+    const playable = details.filter((d) => !ytOnly(d));
+    const pinned = pin ? playable.find((d) => d.id === pin) : null;
     if (pin && !pinned) console.warn(`  ${ch.id}: pinned hero ${pin} not in library, using newest drop`);
-    const featured = pinned || details[0];
+    const featured = pinned || playable[0];
     heroId = featured.id;
     const hero = `<section class="hero hero-sm hero-bleed" id="hero">
   <div class="hero-slide vslide bleed on">
@@ -279,7 +287,7 @@ function channelPage(ch, slug, details) {
   <div class="hero-progress" id="heroDots"><button class="hero-dot on" data-i="0" aria-label="Slide 1"><span></span></button></div>
 </section>`;
     const { sections, phoneColumns } = sectionsFor(SECTIONS, slug);
-    const shelves = renderSections(details, sections, { channelName: ch.name, now: Date.now() },
+    const shelves = renderSections(playable, sections, { channelName: ch.name, now: Date.now() },
       { reelCell, wideCard, shelfHtml, esc });
     body = hero + '\n\n<main class="shelves">\n' + shelves.join("\n\n") + "\n</main>";
     if (phoneColumns === 3) {

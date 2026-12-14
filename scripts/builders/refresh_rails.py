@@ -239,8 +239,10 @@ def load_api(api, per_channel=48):
     out = {}
     for ch in chans:
         q = urllib.parse.urlencode({"channelId": ch["id"], "limit": per_channel})
+        # seed fixtures (c-) never ship; YouTube-only episodes (yt-) have no
+        # poster or mp4 of ours, so they stay out of the reel rails
         out[ch["id"]] = [it for it in fetch_json(api + "/v1/content?" + q).get("items") or []
-                         if not it["id"].startswith("c-")]  # seed fixtures never ship
+                         if not it["id"].startswith(("c-", "yt-"))]
     return out
 
 

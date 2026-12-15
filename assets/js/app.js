@@ -2490,7 +2490,15 @@ window.NILTV = (function () {
         if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {
           if (idx !== activeIdx) onActive(idx);
           [idx - 1, idx + 1].forEach(function (n) {
-            if (playerList[n]) getDetail(playerList[n]).catch(function () {});
+            if (!playerList[n]) return;
+            // neighbours take their final shape before they scroll in
+            getDetail(playerList[n]).then(function (d) {
+              var nb = playerScroll.children[n];
+              if (!nb || nb._ytFailed) return;
+              mergeDetail(playerList[n], d);
+              if (playerList[n].youtubeId && !nb.classList.contains("yt")) placeControls(nb, true);
+              applyShape(nb, playerList[n]);
+            }).catch(function () {});
           });
           var item = playerList[idx];
           getDetail(item).then(function (detail) {

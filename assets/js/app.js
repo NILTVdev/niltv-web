@@ -2740,7 +2740,7 @@ window.NILTV = (function () {
 
   /* Two rows under the watch stage: wide episodes, then tall clips. This
      channel first, then the network; same series leads. Anything already
-     on the page (this video, Up Next) is left out. Loads when scrolled near. */
+     on the page (this video, Up Next) is left out. Loads once the page is idle. */
   var SHELF_CHANNELS = ["ch-niltv", "ch-truebluetv", "ch-chapelhilltv", "ch-dorecitytv", "ch-starkvilletv",
     "ch-collegestationtv", "ch-saltcitytv", "ch-redpacktv", "ch-goldendometv", "ch-goldsalemtv", "ch-brazostv"];
   var SHELF_MAX = 18;
@@ -2799,16 +2799,9 @@ window.NILTV = (function () {
       rowArrows(track);
     }
 
-    if ("IntersectionObserver" in window) {
-      var io = new IntersectionObserver(function (entries) {
-        if (!entries.some(function (e) { return e.isIntersecting; })) return;
-        io.disconnect();
-        load();
-      }, { rootMargin: "600px 0px" });
-      io.observe(wrap);
-    } else {
-      load();
-    }
+    // after the player has had first claim on the network
+    if (window.requestIdleCallback) requestIdleCallback(load, { timeout: 1500 });
+    else setTimeout(load, 600);
   }
 
   function renderWatch(contentId) {

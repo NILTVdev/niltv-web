@@ -170,6 +170,7 @@ window.NILTV_CONFIG = {
   applicationsApi: "https://api.niltv.com/api/applications/",
   communityStarApi: "https://api.niltv.com/api/community-star/applications",
   communityStarTurnstileSiteKey: "",
+  portalUrl: "https://portal.niltv.com",
   cognito: {
     userPoolId: "$prodPool",
     clientId: "$prodClient",

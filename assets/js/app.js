@@ -394,6 +394,7 @@ window.NILTV = (function () {
       renderAvatar();
       var cbs = onAuthed.splice(0);
       cbs.forEach(function (cb) { try { cb(m); } catch (e) {} });
+      goToPortalIfAsked(m);
       return m;
     }).catch(function () { me = null; renderAvatar(); return null; });
   }
@@ -857,8 +858,29 @@ window.NILTV = (function () {
     if (opts.signup) toggle.click();
   }
 
-  // ?account=create[&email=...] opens Create your account. The NIL TV Portal
-  // and athlete invites link here: the portal has no sign-up of its own.
+  // Portal invite emails link to ?account=create&email=...&next=portal. Once
+  // that account is signed in (new, or one they already had), the tab goes
+  // to the NIL TV Portal. The destination is fixed in config (portalUrl),
+  // never read from the link, and the request lapses after an hour so a
+  // later sign-in in the same tab stays on niltv.com.
+  var PORTAL_RETURN_KEY = "niltv:return-to-portal";
+  var PORTAL_RETURN_MS = 60 * 60 * 1000;
+  function askPortalReturn() {
+    try { sessionStorage.setItem(PORTAL_RETURN_KEY, String(Date.now())); } catch (e) {}
+  }
+  function goToPortalIfAsked(m) {
+    var at = 0;
+    try { at = Number(sessionStorage.getItem(PORTAL_RETURN_KEY)) || 0; } catch (e) {}
+    if (!at || !m || !cfg.portalUrl) return;
+    try { sessionStorage.removeItem(PORTAL_RETURN_KEY); } catch (e) {}
+    if (Date.now() - at > PORTAL_RETURN_MS) return;
+    var email = m.email ? "&email=" + encodeURIComponent(m.email) : "";
+    window.location.assign(String(cfg.portalUrl).replace(/\/+$/, "") + "/?from=niltv" + email);
+  }
+
+  // ?account=create[&email=...] opens Create your account. Athlete and portal
+  // invites link here (with &next=portal, see above). The portal also has its
+  // own Create account form; both make the same account.
   // ?account=settings opens the account panel, after sign-in if needed.
   function openFromLink() {
     if (!cfg.cognito) return;
@@ -867,11 +889,12 @@ window.NILTV = (function () {
     var which = params.get("account");
     if (which !== "create" && which !== "settings") return;
     var email = (params.get("email") || "").trim().slice(0, 254);
-    params.delete("account"); params.delete("email");
+    if (which === "create" && params.get("next") === "portal") askPortalReturn();
+    params.delete("account"); params.delete("email"); params.delete("next");
     var rest = params.toString();
     try { window.history.replaceState(null, "", window.location.pathname + (rest ? "?" + rest : "") + window.location.hash); } catch (e) {}
     var open = which === "create"
-      ? function () { if (!me) openAuth({ signup: true, email: email }); }
+      ? function () { if (me) goToPortalIfAsked(me); else openAuth({ signup: true, email: email }); }
       : function () {
           if (me) { openAccount(); return; }
           onAuthed.push(function () { openAccount(); });

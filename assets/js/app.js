@@ -216,14 +216,15 @@ window.NILTV = (function () {
         });
       });
     }
-    function confirm(email, code) {
+    // meta: the sign-up opt-ins, read by the post-confirmation trigger.
+    function confirm(email, code, meta) {
       return loadCognito().then(function () {
         return new Promise(function (resolve, reject) {
           var C = window.AmazonCognitoIdentity;
           var user = new C.CognitoUser({ Username: email, Pool: getPool() });
           user.confirmRegistration(code, true, function (err) {
             if (err) reject(err); else resolve();
-          });
+          }, meta || undefined);
         });
       });
     }
@@ -743,6 +744,66 @@ window.NILTV = (function () {
   }
 
   // opts: { signup: true } opens on Create your account; { email } fills the address.
+  // Sign-up opt-ins. The portal's Create account form shows the same words
+  // (niltv-app portal/src/lib/signup.ts, CONSENT_TEXT). Change both together
+  // and bump CONSENT_VERSION (SIGNUP_CONSENT_VERSION in @niltv/types). Each box
+  // is separate, unticked and optional. They travel with the confirm call and
+  // the post-confirmation trigger stores them on the account.
+  var CONSENT_VERSION = "2026-12-15";
+  var CONSENT_TEXT = {
+    email: "I agree to receive emails from NIL TV about competitions, content and updates.",
+    sms: "I agree to receive texts from NIL TV about competitions, content and updates. Message and data rates may apply. Reply STOP to opt out.",
+    partner: "I agree that NIL TV may send me offers and promotions from its brand partners, and may use my information to deliver relevant partner marketing.",
+    note: "These are optional. You can create an account without them."
+  };
+  function consentCheck(id, text) {
+    var wrap = el("label", "auth-consent");
+    var box = document.createElement("input");
+    box.type = "checkbox"; box.id = id;
+    wrap.appendChild(box);
+    wrap.appendChild(el("span", null, text));
+    return wrap;
+  }
+  function consentBlock() {
+    var set = el("fieldset", "auth-consents");
+    set.id = "auth-consents";
+    var legend = el("legend", null, "Email, text and partner offers");
+    set.appendChild(legend);
+    set.appendChild(consentCheck("auth-c-email", CONSENT_TEXT.email));
+    var sms = consentCheck("auth-c-sms", CONSENT_TEXT.sms);
+    set.appendChild(sms);
+    var phone = authField("Mobile number", "tel", "auth-phone");
+    phone.querySelector("input").autocomplete = "tel";
+    phone.querySelector("input").maxLength = 20;
+    phone.style.display = "none";
+    set.appendChild(phone);
+    sms.querySelector("input").addEventListener("change", function (e) {
+      phone.style.display = e.target.checked ? "" : "none";
+    });
+    set.appendChild(consentCheck("auth-c-partner", CONSENT_TEXT.partner));
+    set.appendChild(el("p", "auth-consent-note", CONSENT_TEXT.note));
+    return set;
+  }
+  // Same rule as the server (niltv-app backend lib/consents.ts normalizePhone).
+  function phoneLooksValid(raw) {
+    var t = String(raw || "").trim();
+    var d = t.replace(/\D/g, "");
+    if (t.charAt(0) === "+") return d.length >= 8 && d.length <= 15;
+    return d.length === 10 || (d.length === 11 && d.charAt(0) === "1");
+  }
+  function consentMeta() {
+    var on = function (id) { var b = document.getElementById(id); return !!(b && b.checked); };
+    var meta = {
+      consentVersion: CONSENT_VERSION,
+      consentSource: "web",
+      consentEmail: String(on("auth-c-email")),
+      consentSms: String(on("auth-c-sms")),
+      consentPartner: String(on("auth-c-partner"))
+    };
+    if (on("auth-c-sms")) meta.phone = (document.getElementById("auth-phone") || {}).value.trim();
+    return meta;
+  }
+
   function openAuth(opts) {
     opts = opts && opts.nodeType === undefined && !opts.type ? opts : {};
     closeAuth();
@@ -785,9 +846,11 @@ window.NILTV = (function () {
         if (!document.getElementById("auth-name")) {
           box.insertBefore(authField("Name", "text", "auth-name"), box.querySelector(".auth-field"));
           box.insertBefore(authField("Birthdate", "date", "auth-dob"), btn);
+          box.insertBefore(consentBlock(), btn);
         }
         document.getElementById("auth-name").parentElement.style.display = "";
         document.getElementById("auth-dob").parentElement.style.display = "";
+        document.getElementById("auth-consents").style.display = "";
         btn.textContent = "Create Account";
         toggle.textContent = "Have an account? Sign in";
         forgotLink.style.display = "none";
@@ -799,6 +862,8 @@ window.NILTV = (function () {
         var n = document.getElementById("auth-name"), d = document.getElementById("auth-dob");
         if (n) n.parentElement.style.display = "none";
         if (d) d.parentElement.style.display = "none";
+        var cs = document.getElementById("auth-consents");
+        if (cs) cs.style.display = "none";
         btn.textContent = "Sign In";
         toggle.textContent = "New here? Create an account";
         forgotLink.style.display = "";
@@ -825,8 +890,12 @@ window.NILTV = (function () {
         if (!name.trim() || !dob) { err.textContent = "Name and birthdate are required."; done(); return; }
         var issues = passwordIssues(pass);
         if (issues.length) { err.textContent = "Password needs " + issues.join(", ") + "."; done(); return; }
+        var meta = consentMeta();
+        if (meta.consentSms === "true" && !phoneLooksValid(meta.phone)) {
+          err.textContent = "Enter a mobile number for texts, or untick that box."; done(); return;
+        }
         auth.signUp(email, pass, name.trim(), dob).then(function () {
-          openConfirm(email, pass);
+          openConfirm(email, pass, meta);
         }).catch(function (e2) { err.textContent = friendlyAuthError(e2); }).then(done);
       }
     });
@@ -869,7 +938,8 @@ window.NILTV = (function () {
     if (hasStoredSession()) loadMe().then(open); else open();
   }
 
-  function openConfirm(email, pass) {
+  // meta: the sign-up opt-ins, sent with the confirm call (see consentMeta).
+  function openConfirm(email, pass, meta) {
     closeAuth();
     authEl = el("div", "auth-overlay");
     var box = el("div", "auth-box");
@@ -887,7 +957,7 @@ window.NILTV = (function () {
       var code = document.getElementById("auth-code").value.trim();
       if (!code) return;
       setBusy(btn, true);
-      auth.confirm(email, code).then(function () {
+      auth.confirm(email, code, meta).then(function () {
         return auth.signIn(email, pass);
       }).then(function () {
         closeAuth();

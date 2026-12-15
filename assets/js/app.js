@@ -2739,6 +2739,79 @@ window.NILTV = (function () {
     return a;
   }
 
+  /* Two rows under the watch stage: wide episodes, then tall clips. This
+     channel first, then the network; same series leads. Anything already
+     on the page (this video, Up Next) is left out. Loads when scrolled near. */
+  var SHELF_CHANNELS = ["ch-niltv", "ch-truebluetv", "ch-chapelhilltv", "ch-dorecitytv", "ch-starkvilletv",
+    "ch-collegestationtv", "ch-saltcitytv", "ch-redpacktv", "ch-goldendometv", "ch-goldsalemtv", "ch-brazostv"];
+  var SHELF_MAX = 18;
+
+  function watchShelves(mount, detail, contentId) {
+    var wrap = el("div", "ws-shelves");
+    mount.appendChild(wrap);
+    var skip = {};
+    skip[contentId] = true;
+    (detail.related || []).forEach(function (it) { skip[it.id] = true; });
+    var skipYt = {};
+    if (detail.youtubeId) skipYt[detail.youtubeId] = true;
+    var series = seriesOf(detail.title);
+    var channels = [detail.channelId].concat(SHELF_CHANNELS.filter(function (c) { return c !== detail.channelId; }));
+
+    function load() {
+      Promise.all(channels.map(function (id) {
+        return channelItems(id).catch(function () { return []; });
+      })).then(function (lists) {
+        var seen = {};
+        var pool = [];
+        lists.forEach(function (l) {
+          l.forEach(function (it) {
+            if (skip[it.id] || seen[it.id] || (it.youtubeId && skipYt[it.youtubeId])) return;
+            seen[it.id] = true;
+            if (it.youtubeId) skipYt[it.youtubeId] = true; // one copy of a video
+            pool.push(it);
+          });
+        });
+        pool = pool.map(function (it, i) {
+          var w = (series && seriesOf(it.title) === series ? 2 : 0) + (it.channelId === detail.channelId ? 1 : 0);
+          return { it: it, w: w, t: it.publishedAt || "", i: i };
+        }).sort(function (a, b) { return b.w - a.w || b.t.localeCompare(a.t) || a.i - b.i; })
+          .map(function (x) { return x.it; });
+        shelf("Recommended Videos", pool.filter(function (it) { return playedShape(it) === "horizontal"; }), "wide");
+        shelf("Recommended Clips", pool.filter(function (it) { return playedShape(it) !== "horizontal"; }), "tall");
+      });
+    }
+
+    function shelf(heading, items, kind) {
+      items = items.slice(0, SHELF_MAX);
+      if (items.length < 3) return;
+      var sec = el("section", "ws-shelf ws-shelf-" + kind);
+      sec.appendChild(el("h2", null, heading));
+      var holder = el("div", "ws-shelf-holder");
+      var track = el("div", "ws-track");
+      items.forEach(function (it) {
+        var card = upNextCard(it, false);
+        var tx = card.querySelector(".tx");
+        if (tx && it.channelName) tx.appendChild(el("span", "sb", it.channelName));
+        track.appendChild(card);
+      });
+      holder.appendChild(track);
+      sec.appendChild(holder);
+      wrap.appendChild(sec);
+      rowArrows(track);
+    }
+
+    if ("IntersectionObserver" in window) {
+      var io = new IntersectionObserver(function (entries) {
+        if (!entries.some(function (e) { return e.isIntersecting; })) return;
+        io.disconnect();
+        load();
+      }, { rootMargin: "600px 0px" });
+      io.observe(wrap);
+    } else {
+      load();
+    }
+  }
+
   function renderWatch(contentId) {
     var mount = document.getElementById("watch-mount");
     if (!mount) return;
@@ -2844,6 +2917,7 @@ window.NILTV = (function () {
         stage.appendChild(up);
       }
       mount.appendChild(stage);
+      watchShelves(mount, detail, contentId);
     }).catch(function () {
       mount.innerHTML = "";
       var state = el("div", "watch-missing");

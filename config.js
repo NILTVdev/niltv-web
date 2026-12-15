@@ -24,8 +24,8 @@ window.NILTV_CONFIG = {
   // is still empty, the page holds voting as paused. Ship both together, see
   // "Community Star voting" in DEVELOPING.md.
   communityStarTurnstileSiteKey: "",
-  // NIL TV Portal for this stage. Portal invites come back here after
-  // sign-up (?account=create&next=portal). deploy.ps1 -Env prod writes the
+  // NIL TV Portal for this stage. Older portal invite links
+  // (?account=create&next=portal) forward to its Create account form. deploy.ps1 -Env prod writes the
   // prod portal instead.
   portalUrl: "https://portal-dev.niltv.com",
   cognito: {

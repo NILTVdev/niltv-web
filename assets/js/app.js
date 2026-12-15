@@ -1546,7 +1546,7 @@ window.NILTV = (function () {
     wrap.addEventListener("mouseenter", function () {
       timer = setTimeout(function () {
         getDetail(item).then(function (detail) {
-          if (/\.m3u8($|\?)/.test(detail.playbackUrl)) return; // mp4 only
+          if (/\.m3u8($|\?)/.test(detail.playbackUrl) || isYouTubeUrl(detail.playbackUrl)) return; // our mp4 only
           if (!vid) {
             vid = document.createElement("video");
             vid.muted = true;
@@ -2099,7 +2099,6 @@ window.NILTV = (function () {
   // Append an item to the live feed (dedup by id); used for the initial list
   // and for the API's related[] recommendations as they stream in.
   function pushItem(item) {
-    if (isYouTubeOnly(item)) return;
     if (!item || !item.id || seenIds[item.id]) return;
     seenIds[item.id] = true;
     var idx = playerList.length;
@@ -2202,6 +2201,214 @@ window.NILTV = (function () {
     return btn;
   }
 
+  /* ── YouTube inside the pop-up player ──────────────────────
+     A clip that is also on the NIL TV YouTube channel plays through YouTube's
+     player so the view counts on the channel. Rules:
+       - never autoplay: the active slide loads YouTube's player paused and
+         the viewer taps YouTube's own play button (the one exception: the
+         slide opened from a card click may start, since that click was the
+         viewer's choice)
+       - only the active slide holds a player; the others show a poster
+       - our controls never sit on top of YouTube's player (moved beside it,
+         or below it on phones)
+       - any failure (script blocked, video gone, embedding off) falls back to
+         our own file, else to a "Watch on YouTube" link */
+  var ytApi = null;
+  var ytAutoStartId = null;
+
+  // one sound state for the whole feed: our videos and the YouTube player
+  function setMuted(next, includeYouTube) {
+    muted = next;
+    playerScroll.querySelectorAll("video").forEach(function (v) { v.muted = muted; });
+    if (includeYouTube) {
+      Array.prototype.forEach.call(playerScroll.children, function (n) {
+        var p = n._yt && n._yt.player;
+        if (p && p.mute) { try { if (muted) p.mute(); else p.unMute(); } catch (err) {} }
+      });
+    }
+    playerScroll.querySelectorAll(".player-mute").forEach(function (b) {
+      b.innerHTML = muteIcon(muted);
+      b.setAttribute("aria-label", muted ? "Unmute" : "Mute");
+    });
+  }
+
+  function loadYouTubeApi() {
+    if (ytApi) return ytApi;
+    ytApi = new Promise(function (resolve, reject) {
+      if (window.YT && window.YT.Player) { resolve(window.YT); return; }
+      var timer = setTimeout(function () { reject(new Error("YouTube player API timed out")); }, 5000);
+      var prev = window.onYouTubeIframeAPIReady;
+      window.onYouTubeIframeAPIReady = function () {
+        clearTimeout(timer);
+        if (typeof prev === "function") { try { prev(); } catch (e) {} }
+        resolve(window.YT);
+      };
+      var s = document.createElement("script");
+      s.src = "https://www.youtube.com/iframe_api";
+      s.async = true;
+      s.onerror = function () { clearTimeout(timer); reject(new Error("YouTube player API blocked")); };
+      document.head.appendChild(s);
+    });
+    return ytApi;
+  }
+
+  // one analytics event for every first play, whichever player served it
+  function trackPlay(item, provider) {
+    if (typeof window.gtag !== "function" || !item) return;
+    try { window.gtag("event", "video_start", { video_id: item.id, video_provider: provider, video_title: item.title }); } catch (e) {}
+  }
+
+  function isYouTubeUrl(url) {
+    return typeof url === "string" && /(^|\/\/)(www\.)?(youtube\.com|youtu\.be)\//.test(url);
+  }
+
+  // copy the shape/YouTube fields the detail API knows onto the feed item
+  function mergeDetail(item, detail) {
+    ["youtubeId", "youtubeOrientation", "orientation", "thumbUrl", "duration"].forEach(function (k) {
+      if (item[k] == null && detail[k] != null) item[k] = detail[k];
+    });
+  }
+
+  function applyShape(node, item) {
+    var wide = playedShape(item) === "horizontal";
+    node.classList.toggle("wide", wide);
+    var video = node.querySelector(".player-frame video");
+    if (wide && item.youtubeId && video && !node._ytFailed) {
+      video.poster = "https://i.ytimg.com/vi/" + item.youtubeId + "/hqdefault.jpg";
+    }
+  }
+
+  // YouTube slides: controls and title go beside (or under) the player
+  function placeControls(node, outside) {
+    var frame = node.querySelector(".player-frame");
+    var aside = node.querySelector(".player-aside");
+    var btns = aside.querySelector(".player-aside-btns");
+    var meta = node.querySelector(".player-meta");
+    var target = outside ? btns : frame;
+    if (outside) aside.insertBefore(meta, btns); else frame.appendChild(meta);
+    node.querySelectorAll(".player-mute, .player-like, .player-share").forEach(function (b) { target.appendChild(b); });
+    node.classList.toggle("yt", !!outside);
+  }
+
+  function removeEndCard(node) {
+    var card = node.querySelector(".yt-end");
+    if (card) card.remove();
+    var holder = node.querySelector(".yt-holder");
+    if (holder) holder.style.visibility = "";
+  }
+
+  function showEndCard(node) {
+    removeEndCard(node);
+    var idx = Number(node.dataset.idx);
+    var holder = node.querySelector(".yt-holder");
+    if (holder) holder.style.visibility = "hidden"; // no YouTube end grid
+    var card = el("div", "yt-end");
+    var replay = el("button", "yt-end-btn", "Replay");
+    replay.type = "button";
+    replay.addEventListener("click", function (e) {
+      e.stopPropagation();
+      removeEndCard(node);
+      var p = node._yt && node._yt.player;
+      if (p && p.seekTo) { p.seekTo(0, true); p.playVideo(); }
+    });
+    card.appendChild(replay);
+    if (idx + 1 < playerList.length) {
+      var next = el("button", "yt-end-btn gold", "Next");
+      next.type = "button";
+      next.addEventListener("click", function (e) { e.stopPropagation(); jumpTo(idx + 1); });
+      card.appendChild(next);
+    }
+    node.querySelector(".player-frame").appendChild(card);
+  }
+
+  function unmountYouTube(node) {
+    var state = node._yt;
+    if (!state) return;
+    node._yt = null;
+    try { if (state.player && state.player.destroy) state.player.destroy(); } catch (e) {}
+    if (state.holder) state.holder.remove();
+    removeEndCard(node);
+    node.classList.remove("yt-on");
+  }
+
+  function pauseYouTube(node) {
+    var p = node._yt && node._yt.player;
+    if (p && p.pauseVideo) { try { p.pauseVideo(); } catch (e) {} }
+  }
+
+  // YouTube could not play: our own file if there is one, else a link out
+  function ytFallback(node, item, detail, ytId) {
+    unmountYouTube(node);
+    node._ytFailed = true;
+    placeControls(node, false);
+    node.classList.remove("wide");
+    var shape = detail.orientation || item.orientation || "vertical";
+    node.classList.toggle("wide", shape === "horizontal");
+    var video = node.querySelector(".player-frame video");
+    if (detail.playbackUrl && !isYouTubeUrl(detail.playbackUrl)) {
+      if (detail.thumbUrl) video.poster = detail.thumbUrl;
+      attachSource(video, detail.playbackUrl).then(function () {
+        video.muted = muted;
+        if (Number(node.dataset.idx) === activeIdx) video.play().catch(function () {});
+      });
+      return;
+    }
+    var out = el("a", "yt-linkout", "Watch on YouTube");
+    out.href = "https://www.youtube.com/watch?v=" + encodeURIComponent(ytId);
+    out.target = "_blank"; out.rel = "noopener";
+    node.querySelector(".player-frame").appendChild(out);
+  }
+
+  function mountYouTube(node, item, detail, ytId) {
+    if (node._yt || node._ytFailed) return;
+    var frame = node.querySelector(".player-frame");
+    var holder = el("div", "yt-holder");
+    var target = el("div");
+    holder.appendChild(target);
+    frame.appendChild(holder);
+    var state = { player: null, played: false, holder: holder };
+    node._yt = state;
+    node.classList.add("yt-on");
+    var autoStart = ytAutoStartId === item.id;
+    ytAutoStartId = null;
+    loadYouTubeApi().then(function (YT) {
+      if (node._yt !== state) return; // left the slide while loading
+      state.player = new YT.Player(target, {
+        videoId: ytId,
+        host: "https://www.youtube.com",
+        playerVars: { playsinline: 1, rel: 0, enablejsapi: 1, autoplay: 0, origin: location.origin },
+        events: {
+          onReady: function (e) {
+            if (node._yt !== state) return;
+            // The clip the viewer clicked starts with sound (their click is
+            // the intent). If the browser refuses, YouTube's play button stays
+            // up and one tap plays it, which is the rule for every other slide.
+            if (autoStart) {
+              e.target.unMute();
+              e.target.playVideo();
+            } else if (muted && e.target.unMute) {
+              e.target.unMute(); // a tap on YouTube's button plays with sound
+            }
+          },
+          onStateChange: function (e) {
+            if (e.data === YT.PlayerState.PLAYING) {
+              removeEndCard(node);
+              // playing with sound: the feed's sound state follows
+              try { if (muted && !e.target.isMuted()) setMuted(false, false); } catch (err) {}
+              if (!state.played) { state.played = true; trackPlay(item, "youtube"); }
+            } else if (e.data === YT.PlayerState.ENDED) {
+              showEndCard(node);
+            }
+          },
+          onError: function () { ytFallback(node, item, detail, ytId); },
+        },
+      });
+    }).catch(function (err) {
+      console.warn("youtube player unavailable (" + err.message + "); using our player");
+      if (node._yt === state) ytFallback(node, item, detail, ytId);
+    });
+  }
+
   function buildPlayerItem(item, idx) {
     var wrap = el("div", "player-item");
     wrap.dataset.idx = idx;
@@ -2215,6 +2422,11 @@ window.NILTV = (function () {
     video.addEventListener("click", function () {
       if (video.paused) video.play(); else video.pause();
     });
+    video.addEventListener("play", function () {
+      if (video.dataset.tracked) return;
+      video.dataset.tracked = "1";
+      trackPlay(item, "niltv");
+    });
     frame.appendChild(video);
 
     var mute = el("button", "player-mute");
@@ -2222,12 +2434,7 @@ window.NILTV = (function () {
     mute.setAttribute("aria-label", muted ? "Unmute" : "Mute");
     mute.addEventListener("click", function (e) {
       e.stopPropagation();
-      muted = !muted;
-      playerScroll.querySelectorAll("video").forEach(function (v) { v.muted = muted; });
-      playerScroll.querySelectorAll(".player-mute").forEach(function (b) {
-        b.innerHTML = muteIcon(muted);
-        b.setAttribute("aria-label", muted ? "Unmute" : "Mute");
-      });
+      setMuted(!muted, true);
     });
     frame.appendChild(mute);
     frame.appendChild(likeButton(item));
@@ -2254,17 +2461,18 @@ window.NILTV = (function () {
     if (item.duration != null) meta.appendChild(el("div", "player-sub", fmtDuration(item.duration)));
     frame.appendChild(meta);
     wrap.appendChild(frame);
+    // beside the YouTube player (below it on phones): controls never cover it
+    var aside = el("div", "player-aside");
+    aside.appendChild(el("div", "player-aside-btns"));
+    wrap.appendChild(aside);
+    if (item.youtubeId) placeControls(wrap, true);
+    applyShape(wrap, item);
     return wrap;
   }
 
   function openPlayer(list, startIdx) {
-    if (isYouTubeOnly(list[startIdx])) {
-      location.href = "/watch/" + encodeURIComponent(list[startIdx].id) + "/";
-      return;
-    }
-    var start = list[startIdx];
-    list = list.filter(function (it) { return !isYouTubeOnly(it); });
-    startIdx = Math.max(0, list.indexOf(start));
+    // the clip the viewer clicked may start on its own, YouTube or ours
+    ytAutoStartId = list[startIdx] ? list[startIdx].id : null;
     ensurePlayer();
     playerScroll.textContent = "";
     recRail.textContent = "";
@@ -2288,23 +2496,42 @@ window.NILTV = (function () {
       entries.forEach(function (entry) {
         var video = entry.target.querySelector("video");
         if (!video) return;
-        var idx = Number(entry.target.dataset.idx);
+        var node = entry.target;
+        var idx = Number(node.dataset.idx);
         if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {
           if (idx !== activeIdx) onActive(idx);
           [idx - 1, idx + 1].forEach(function (n) {
             if (playerList[n]) getDetail(playerList[n]).catch(function () {});
           });
-          getDetail(playerList[idx]).then(function (detail) {
+          var item = playerList[idx];
+          getDetail(item).then(function (detail) {
+            mergeDetail(item, detail);
+            var ytId = item.youtubeId;
+            if (ytId && !node._ytFailed) {
+              // YouTube: tap to play (never autoplayed while scrolling)
+              if (!node.classList.contains("yt")) placeControls(node, true);
+              applyShape(node, item);
+              if (idx === activeIdx) mountYouTube(node, item, detail, ytId);
+              return;
+            }
+            if (node._ytFailed) return; // fallback already attached our file
+            applyShape(node, item);
+            if (isYouTubeUrl(detail.playbackUrl)) return;
+            if (ytAutoStartId === item.id) ytAutoStartId = null;
             return attachSource(video, detail.playbackUrl).then(function () {
               video.muted = muted;
               video.play().catch(function () {});
             });
           }).catch(function (err) {
-            console.error("playback unavailable for", playerList[idx].id, err);
+            console.error("playback unavailable for", item.id, err);
           });
         } else {
           video.pause();
-          if (entry.intersectionRatio === 0 && video.dataset.attached) video.currentTime = 0;
+          pauseYouTube(node);
+          if (entry.intersectionRatio === 0) {
+            if (video.dataset.attached) video.currentTime = 0;
+            unmountYouTube(node); // only the active slide keeps a YouTube player
+          }
         }
       });
     }, { root: playerScroll, threshold: [0, 0.6] });
@@ -2315,6 +2542,8 @@ window.NILTV = (function () {
 
   function closePlayer(fromPopstate) {
     if (observer) { observer.disconnect(); observer = null; }
+    Array.prototype.forEach.call(playerScroll.children, unmountYouTube);
+    ytAutoStartId = null;
     playerScroll.querySelectorAll("video").forEach(function (v) {
       v.pause();
       if (v._hls) { v._hls.destroy(); v._hls = null; }
@@ -2443,6 +2672,43 @@ window.NILTV = (function () {
     frame.appendChild(f);
   }
 
+  // Watch page: YouTube's player through the API so a dead or blocked video
+  // falls back to our file (or a link out). If the API script is blocked,
+  // the plain embed still plays.
+  function watchYouTube(player, detail, contentId) {
+    var target = el("div", "ws-yt-target");
+    player.appendChild(target);
+    loadYouTubeApi().then(function (YT) {
+      var started = false;
+      new YT.Player(target, {
+        videoId: detail.youtubeId,
+        host: "https://www.youtube.com",
+        playerVars: { playsinline: 1, rel: 0, enablejsapi: 1, origin: location.origin },
+        events: {
+          onStateChange: function (e) {
+            if (e.data === YT.PlayerState.PLAYING && !started) { started = true; trackPlay(detail, "youtube"); }
+          },
+          onError: function () {
+            player.textContent = "";
+            player.classList.remove("yt");
+            if (detail.playbackUrl && !isYouTubeUrl(detail.playbackUrl)) {
+              player.classList.add("ours");
+              inlineVideo(player, contentId, { poster: detail.thumbUrl });
+            } else {
+              var out = el("a", "ws-linkout", "Watch on YouTube");
+              out.href = "https://www.youtube.com/watch?v=" + encodeURIComponent(detail.youtubeId);
+              out.target = "_blank"; out.rel = "noopener";
+              player.appendChild(out);
+            }
+          },
+        },
+      });
+    }).catch(function () {
+      target.remove();
+      youtubeFrame(player, detail.youtubeId);
+    });
+  }
+
   function upNextCard(item, rows) {
     var shape = playedShape(item);
     var a = el("a", "un-card " + (shape === "horizontal" ? "un-wide" : "un-tall"));
@@ -2480,7 +2746,7 @@ window.NILTV = (function () {
       var player = el("div", "ws-player " + (wide ? "wide" : "tall"));
       if (detail.youtubeId) {
         player.classList.add("yt");
-        youtubeFrame(player, detail.youtubeId);
+        watchYouTube(player, detail, contentId);
       } else if (detail.provider === "hls") {
         player.classList.add("ours");
         inlineVideo(player, contentId, { poster: detail.thumbUrl });

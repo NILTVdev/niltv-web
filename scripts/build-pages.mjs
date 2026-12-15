@@ -190,11 +190,13 @@ const fmtDur = (sec) => (sec == null ? null : `${Math.floor(sec / 60)}:${String(
 let POSTER_FILLS = new Set();
 try { POSTER_FILLS = new Set(JSON.parse(await readFile(new URL("./builders/poster-fills.json", import.meta.url), "utf8"))); } catch {}
 const posterUrl = (id) => `${API}/video/${id}/poster${POSTER_FILLS.has(id) ? "-fill" : ""}.jpg`;
-// YouTube-only episodes (yt- ids, provider "embed"; scripts/link-youtube.ts in
-// the app repo) have no file or poster of ours. They get a watch page that
-// plays through YouTube, and stay out of the reel rails and the channel hero,
-// which play our master.mp4.
+// YouTube-only clips (yt- ids, provider "embed"; created from the NIL TV
+// YouTube channel by the app repo's ingest) have no file or poster of ours.
+// They sit in the shelves with YouTube's thumbnail and play through YouTube
+// on their watch page; only the channel hero, which plays our master.mp4,
+// leaves them out.
 const ytOnly = (d) => d.provider === "embed" || String(d.id).startsWith("yt-");
+const cardPoster = (d) => (ytOnly(d) && d.thumbUrl ? d.thumbUrl : posterUrl(d.id));
 
 const reelCell = (d, chName, tag) => {
   let extra = tag ? `\n        <span class="tile-tag">${tag}</span>` : "";
@@ -202,13 +204,13 @@ const reelCell = (d, chName, tag) => {
   if (dur) extra += `\n        <span class="dur">${dur}</span>`;
   return `    <div class="reel-cell">
       <a class="card card-reel" href="/watch/${d.id}/">
-        <img src="${posterUrl(d.id)}" loading="lazy" decoding="async" alt="">${extra}
+        <img src="${esc(cardPoster(d))}" loading="lazy" decoding="async" alt="">${extra}
       </a>
       <p class="reel-caption">${cleanTitle(d.title)}</p>
     </div>`;
 };
 const wideCard = (d, chName) => `    <a class="card card-wide" href="/watch/${d.id}/">
-      <img src="${posterUrl(d.id)}" loading="lazy" decoding="async" alt="">
+      <img src="${esc(cardPoster(d))}" loading="lazy" decoding="async" alt="">
       <span class="chan-tag">${esc(chName)}</span>
       <span class="art-title">${cleanTitle(d.title)}</span>
     </a>`;
@@ -240,7 +242,7 @@ function channelPage(ch, slug, details) {
 
   let body;
   let heroId = null;
-  if (!details.some((d) => !ytOnly(d))) {
+  if (details.length === 0) {
     body = `<section class="hero hero-sm" id="hero" style="min-height:0">
   <div class="hero-slide vslide on" style="min-height:0">
     <div class="hero-copy" style="margin:120px 0 8px">
@@ -267,8 +269,20 @@ function channelPage(ch, slug, details) {
     const pinned = pin ? playable.find((d) => d.id === pin) : null;
     if (pin && !pinned) console.warn(`  ${ch.id}: pinned hero ${pin} not in library, using newest drop`);
     const featured = pinned || playable[0];
-    heroId = featured.id;
-    const hero = `<section class="hero hero-sm hero-bleed" id="hero">
+    // a channel with only YouTube clips gets the title hero without a reel
+    const hero = !featured ? `<section class="hero hero-sm" id="hero">
+  <div class="hero-slide vslide on" style="min-height:0">
+    <div class="hero-copy" style="margin:120px 0 8px">
+      <a class="chan-back" href="/channels/">&larr; All Channels</a>
+      ${titleArt}
+      <p class="hero-dek">${dek}</p>
+      <div class="hero-ctas">
+        <a class="btn btn-gold" href="#" onclick="NILTV.openFollows();return false;">Follow</a>
+      </div>
+    </div>
+  </div>
+  <div class="hero-progress" id="heroDots"><button class="hero-dot on" data-i="0" aria-label="Slide 1"><span></span></button></div>
+</section>` : `<section class="hero hero-sm hero-bleed" id="hero">
   <div class="hero-slide vslide bleed on">
     <div class="hglow" style="background-image:url('${API}/video/${featured.id}/poster.jpg')"></div>
     <video class="hero-echo" muted loop playsinline preload="none" data-src="${API}/video/${featured.id}/master.mp4"></video>
@@ -287,7 +301,8 @@ function channelPage(ch, slug, details) {
   <div class="hero-progress" id="heroDots"><button class="hero-dot on" data-i="0" aria-label="Slide 1"><span></span></button></div>
 </section>`;
     const { sections, phoneColumns } = sectionsFor(SECTIONS, slug);
-    const shelves = renderSections(playable, sections, { channelName: ch.name, now: Date.now() },
+    if (featured) heroId = featured.id;
+    const shelves = renderSections(details, sections, { channelName: ch.name, now: Date.now() },
       { reelCell, wideCard, shelfHtml, esc });
     body = hero + '\n\n<main class="shelves">\n' + shelves.join("\n\n") + "\n</main>";
     if (phoneColumns === 3) {

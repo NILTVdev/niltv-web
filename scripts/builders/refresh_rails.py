@@ -87,6 +87,13 @@ def poster_url(vid):
     return "%s/video/%s/poster%s.jpg" % (DEV_CDN, vid, "-fill" if vid in POSTER_FILLS else "")
 
 
+def card_poster(it):
+    """YouTube-only clips (yt-) have no poster of ours: use YouTube's thumbnail."""
+    if str(it.get("id", "")).startswith("yt-") and it.get("thumbUrl"):
+        return it["thumbUrl"]
+    return poster_url(it["id"])
+
+
 def reel_cell(it, tag=None):
     title = clean_title(it.get("title"))
     extra = ""
@@ -101,7 +108,7 @@ def reel_cell(it, tag=None):
         <img src="%s" loading="lazy" decoding="async" alt="%s">%s
       </a>
       <p class="reel-caption">%s</p>
-    </div>''' % (it["id"], aq, poster_url(it["id"]), aq, extra, title)
+    </div>''' % (it["id"], aq, card_poster(it).replace('"', "&quot;"), aq, extra, title)
 
 
 def days_old(it, now):
@@ -239,8 +246,10 @@ def load_api(api, per_channel=48):
     out = {}
     for ch in chans:
         q = urllib.parse.urlencode({"channelId": ch["id"], "limit": per_channel})
+        # seed fixtures (c-) never ship; YouTube-only clips (yt-) ride along
+        # with YouTube's thumbnail as the poster (card_poster)
         out[ch["id"]] = [it for it in fetch_json(api + "/v1/content?" + q).get("items") or []
-                         if not it["id"].startswith("c-")]  # seed fixtures never ship
+                         if not it["id"].startswith("c-")]
     return out
 
 

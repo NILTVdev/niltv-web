@@ -580,6 +580,9 @@ window.NILTV = (function () {
   /* ══ Cinema shell mount: binds search/auth/follows into the promoted
      cinema pages' own nav instead of injecting the legacy chrome. ══ */
   function initCinema() {
+    // the theater needs the YouTube map before the first card click
+    if (window.requestIdleCallback) requestIdleCallback(loadYtLinks, { timeout: 2000 });
+    else setTimeout(loadYtLinks, 800);
     var nav = document.getElementById("nav");
     if (!nav) return;
     var right = nav.querySelector(".nav-right");
@@ -2205,16 +2208,14 @@ window.NILTV = (function () {
      A clip that is also on the NIL TV YouTube channel plays through YouTube's
      player so the view counts on the channel. Rules:
        - never autoplay: the active slide loads YouTube's player paused and
-         the viewer taps YouTube's own play button (the one exception: the
-         slide opened from a card click may start, since that click was the
-         viewer's choice)
+         the viewer taps YouTube's own play button, the clicked slide too
+         (YouTube counts only plays started from its own button)
        - only the active slide holds a player; the others show a poster
        - our controls never sit on top of YouTube's player (moved beside it,
          or below it on phones)
        - any failure (script blocked, video gone, embedding off) falls back to
          our own file, else to a "Watch on YouTube" link */
   var ytApi = null;
-  var ytAutoStartId = null;
 
   // one sound state for the whole feed: our videos and the YouTube player
   function setMuted(next, includeYouTube) {
@@ -2256,6 +2257,66 @@ window.NILTV = (function () {
   function trackPlay(item, provider) {
     if (typeof window.gtag !== "function" || !item) return;
     try { window.gtag("event", "video_start", { video_id: item.id, video_provider: provider, video_title: item.title }); } catch (e) {}
+  }
+
+  /* ── Theater: the on-page player of the cinema pages (home, featured,
+     channels, competitions...) lives in each page's inline script. It asks
+     here whether a card plays from YouTube, and mounts YouTube through here.
+     youtube-links.json ({contentId: [youtubeId, shape]}) is written by
+     build-pages.mjs on every deploy; it loads once per page at idle. */
+  var ytLinks = null, ytLinksP = null;
+  function loadYtLinks() {
+    if (!ytLinksP) {
+      ytLinksP = fetch("/youtube-links.json", { cache: "no-cache" })
+        .then(function (r) { return r.ok ? r.json() : {}; })
+        .catch(function () { return {}; })
+        .then(function (m) { ytLinks = m || {}; return ytLinks; });
+    }
+    return ytLinksP;
+  }
+  // {id, shape} when the content id plays from YouTube, else null
+  function theaterYouTubeFor(cid) {
+    if (!cid) return null;
+    var hit = ytLinks && ytLinks[cid];
+    if (hit) return { id: hit[0], shape: hit[1] || "horizontal" };
+    // YouTube-only rows are on YouTube by definition, map or no map
+    if (/^yt-[A-Za-z0-9_-]{11}$/.test(cid)) return { id: cid.slice(3), shape: "horizontal" };
+    return null;
+  }
+  /* YouTube's player in a theater frame, paused: the viewer starts it with
+     YouTube's own play button, which is the play YouTube counts as a view.
+     opts: item {id, title} for analytics, onEnded, onFail. Returns {destroy}. */
+  function theaterYouTube(host, ytId, opts) {
+    opts = opts || {};
+    var dead = false, player = null, started = false;
+    host.textContent = "";
+    var target = document.createElement("div");
+    host.appendChild(target);
+    var fail = function () { if (!dead && opts.onFail) opts.onFail(); };
+    loadYouTubeApi().then(function (YT) {
+      if (dead) return;
+      player = new YT.Player(target, {
+        videoId: ytId,
+        host: "https://www.youtube.com",
+        playerVars: { playsinline: 1, rel: 0, enablejsapi: 1, autoplay: 0, origin: location.origin },
+        events: {
+          onReady: function (e) { if (!dead && e.target.unMute) e.target.unMute(); },
+          onStateChange: function (e) {
+            if (dead) return;
+            if (e.data === YT.PlayerState.PLAYING && !started) { started = true; trackPlay(opts.item, "youtube"); }
+            if (e.data === YT.PlayerState.ENDED && opts.onEnded) opts.onEnded();
+          },
+          onError: fail,
+        },
+      });
+    }).catch(fail);
+    return {
+      destroy: function () {
+        dead = true;
+        try { if (player && player.destroy) player.destroy(); } catch (e) {}
+        host.textContent = "";
+      },
+    };
   }
 
   function isYouTubeUrl(url) {
@@ -2309,7 +2370,8 @@ window.NILTV = (function () {
       e.stopPropagation();
       removeEndCard(node);
       var p = node._yt && node._yt.player;
-      if (p && p.seekTo) { p.seekTo(0, true); p.playVideo(); }
+      // back to the start, paused: the replay is a tap on YouTube's button
+      if (p && p.seekTo) { p.seekTo(0, true); p.pauseVideo(); }
     });
     card.appendChild(replay);
     if (idx + 1 < playerList.length) {
@@ -2369,8 +2431,6 @@ window.NILTV = (function () {
     var state = { player: null, played: false, holder: holder };
     node._yt = state;
     node.classList.add("yt-on");
-    var autoStart = ytAutoStartId === item.id;
-    ytAutoStartId = null;
     loadYouTubeApi().then(function (YT) {
       if (node._yt !== state) return; // left the slide while loading
       state.player = new YT.Player(target, {
@@ -2380,15 +2440,10 @@ window.NILTV = (function () {
         events: {
           onReady: function (e) {
             if (node._yt !== state) return;
-            // The clip the viewer clicked starts with sound (their click is
-            // the intent). If the browser refuses, YouTube's play button stays
-            // up and one tap plays it, which is the rule for every other slide.
-            if (autoStart) {
-              e.target.unMute();
-              e.target.playVideo();
-            } else if (muted && e.target.unMute) {
-              e.target.unMute(); // a tap on YouTube's button plays with sound
-            }
+            // Every YouTube slide waits for a tap on YouTube's own play
+            // button, the clicked one too: YouTube counts only plays started
+            // there. Sound is on for that tap.
+            if (e.target.unMute) e.target.unMute();
           },
           onStateChange: function (e) {
             if (e.data === YT.PlayerState.PLAYING) {
@@ -2471,8 +2526,6 @@ window.NILTV = (function () {
   }
 
   function openPlayer(list, startIdx) {
-    // the clip the viewer clicked may start on its own, YouTube or ours
-    ytAutoStartId = list[startIdx] ? list[startIdx].id : null;
     ensurePlayer();
     playerScroll.textContent = "";
     recRail.textContent = "";
@@ -2525,7 +2578,6 @@ window.NILTV = (function () {
             if (node._ytFailed) return; // fallback already attached our file
             applyShape(node, item);
             if (isYouTubeUrl(detail.playbackUrl)) return;
-            if (ytAutoStartId === item.id) ytAutoStartId = null;
             return attachSource(video, detail.playbackUrl).then(function () {
               video.muted = muted;
               video.play().catch(function () {});
@@ -2551,7 +2603,6 @@ window.NILTV = (function () {
   function closePlayer(fromPopstate) {
     if (observer) { observer.disconnect(); observer = null; }
     Array.prototype.forEach.call(playerScroll.children, unmountYouTube);
-    ytAutoStartId = null;
     playerScroll.querySelectorAll("video").forEach(function (v) {
       v.pause();
       if (v._hls) { v._hls.destroy(); v._hls = null; }
@@ -3209,6 +3260,9 @@ window.NILTV = (function () {
     heroCarousel: heroCarousel,
     openPlayer: openPlayer,
     initCinema: initCinema,
+    loadYtLinks: loadYtLinks,
+    theaterYouTubeFor: theaterYouTubeFor,
+    theaterYouTube: theaterYouTube,
     openSearch: openSearch,
     openFollows: openFollows,
     inlineVideo: inlineVideo,

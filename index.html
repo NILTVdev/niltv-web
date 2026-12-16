@@ -120,6 +120,13 @@ ul{list-style:none}
   box-shadow:0 40px 120px rgba(0,0,0,.85);cursor:pointer;
 }
 .theater-frame video{width:100%;height:100%;object-fit:contain;background:#000;display:block;}
+/* YouTube in the theater (12/16): YouTube's own player and controls, nothing on top */
+.theater-frame .tp-yt{position:absolute;inset:0;display:none;background:#000}
+.theater-frame.yt .tp-yt{display:block}
+.theater-frame .tp-yt iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
+.theater-frame.yt video,.theater-frame.yt .tp-center,.theater-frame.yt .tp-bar{display:none}
+.theater-frame.yt{cursor:default}
+.tp-ytout{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--gold-bright);font-weight:700}
 /* title lives UNDER the video (9/2) - it no longer rides the frame,
    so the control bar fading away leaves nothing looking orphaned */
 .theater-lt{
@@ -1214,7 +1221,7 @@ br.mbr{display:none}
     </div>
   </div>
 
-  <!-- Training Table Trivia, Syracuse - horizontal hero slide; Watch plays the full episode on its watch page (YouTube) -->
+  <!-- Training Table Trivia, Syracuse - horizontal hero slide; Watch opens the theater, which plays the full episode from YouTube -->
   <div class="hero-slide vslide bleed hz">
     <div class="hglow" style="background-image:url('https://d1nm1d2txb83wa.cloudfront.net/video/hz-syracuse-trivia/poster.jpg')"></div>
     <video class="hero-echo" muted loop playsinline preload="none" data-src="https://d1nm1d2txb83wa.cloudfront.net/video/hz-syracuse-trivia/hero-loop.mp4"></video>
@@ -1226,7 +1233,10 @@ br.mbr{display:none}
       <h1 class="hero-title">Syracuse Athletes Compete in Trivia</h1>
       <p class="hero-dek">Salt City TV puts Syracuse athletes to the test.</p>
       <div class="hero-ctas">
-        <a class="btn btn-gold" href="/watch/ig-18134776984600008/">
+        <a class="btn btn-gold theater-open" href="/watch/ig-18134776984600008/" data-cid="ig-18134776984600008"
+           data-mp4="https://d1nm1d2txb83wa.cloudfront.net/video/ig-18134776984600008/master.mp4"
+           data-poster="https://d1nm1d2txb83wa.cloudfront.net/video/hz-syracuse-trivia/poster.jpg"
+           data-kicker="Training Table Trivia" data-title="Syracuse Athletes Compete in Trivia">
           <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
           Watch
         </a>
@@ -1234,7 +1244,7 @@ br.mbr{display:none}
     </div>
   </div>
 
-  <!-- Home Plate, protein quesadilla - horizontal hero slide; Watch plays the full episode on its watch page (YouTube) -->
+  <!-- Home Plate, protein quesadilla - horizontal hero slide; Watch opens the theater, which plays the full episode from YouTube -->
   <div class="hero-slide vslide bleed hz">
     <div class="hglow" style="background-image:url('https://d1nm1d2txb83wa.cloudfront.net/video/hz-protein-quesadilla/poster.jpg')"></div>
     <video class="hero-echo" muted loop playsinline preload="none" data-src="https://d1nm1d2txb83wa.cloudfront.net/video/hz-protein-quesadilla/hero-loop.mp4"></video>
@@ -1246,7 +1256,9 @@ br.mbr{display:none}
       <h1 class="hero-title">Protein BBQ Chicken Quesadilla</h1>
       <p class="hero-dek">A 15-minute dinner for college athletes, with Kirk Stensrud.</p>
       <div class="hero-ctas">
-        <a class="btn btn-gold" href="/watch/yt-yOpBeq6rAPc/">
+        <a class="btn btn-gold theater-open" href="/watch/yt-yOpBeq6rAPc/" data-cid="yt-yOpBeq6rAPc"
+           data-poster="https://d1nm1d2txb83wa.cloudfront.net/video/hz-protein-quesadilla/poster.jpg"
+           data-kicker="Home Plate" data-title="Protein BBQ Chicken Quesadilla">
           <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
           Watch
         </a>
@@ -3374,6 +3386,7 @@ br.mbr{display:none}
     <div class="theater-main" id="theaterMain">
     <div class="theater-frame" id="theaterFrame">
       <video id="theaterVideo" playsinline loop></video>
+      <div class="tp-yt" id="tpYt"></div>
       <button class="tp-center" id="tpCenter" aria-label="Play"></button>
       <div class="tp-bar" id="tpBar">
         <div class="tp-progress" id="tpProg">
@@ -3583,6 +3596,43 @@ br.mbr{display:none}
   var tqList = document.getElementById('tqList');
   var tQueue = [], tQi = -1;   // the row the card came from, in row order
 
+  /* content id of a card: /watch/{id}/ href, else /video/{id}/ file */
+  function tCid(href, mp4){
+    var w = /\/watch\/([^\/?#]+)/.exec(href || '');
+    if (w) return decodeURIComponent(w[1]);
+    var v = /\/video\/([^\/]+)\/master/.exec(mp4 || '');
+    return v ? v[1] : null;
+  }
+  /* YouTube cards (12/16): YouTube's player in the frame, paused - the
+     viewer taps YouTube's own play button, the play YouTube counts. */
+  var tYt = null;
+  function tYtStop(){
+    if (tYt){ tYt.destroy(); tYt = null; }
+    document.getElementById('theaterFrame').classList.remove('yt');
+  }
+  function tYtStart(item, ytv){
+    var fr = document.getElementById('theaterFrame'), host = document.getElementById('tpYt');
+    tVideo.pause();
+    tVideo.removeAttribute('src');
+    tVideo.load();
+    fr.classList.add('yt');
+    fr.classList.toggle('land', ytv.shape === 'horizontal');
+    fr.style.aspectRatio = ytv.shape === 'horizontal' ? '16 / 9' : '9 / 16';
+    tYt = NILTV.theaterYouTube(host, ytv.id, {
+      item: {id: item.cid, title: item.title},
+      onEnded: function(){ if (tQueue.length) tPlayIndex(tQi + 1); },
+      onFail: function(){
+        tYtStop();
+        if (item.mp4 && !/^yt-/.test(item.cid || '')){ tLoad({mp4: item.mp4, poster: item.poster, kicker: item.kicker, title: item.title, cid: item.cid, noYt: true}); return; }
+        fr.classList.add('yt');
+        var out = document.createElement('a');
+        out.className = 'tp-ytout'; out.textContent = 'Watch on YouTube';
+        out.href = 'https://www.youtube.com/watch?v=' + encodeURIComponent(ytv.id);
+        out.target = '_blank'; out.rel = 'noopener';
+        host.textContent = ''; host.appendChild(out);
+      }
+    });
+  }
   /* load one item into the frame (the theater is already open) */
   function tLoad(item){
     tGlow.style.backgroundImage = item.poster ? "url('" + item.poster + "')" : "none";
@@ -3590,6 +3640,9 @@ br.mbr{display:none}
     document.getElementById('theaterKicker').textContent = item.kicker || '';
     document.getElementById('theaterTitle').textContent = item.title || '';
     tpReset();
+    tYtStop();
+    var ytv = (!item.noYt && window.NILTV && NILTV.theaterYouTubeFor) ? NILTV.theaterYouTubeFor(item.cid) : null;
+    if (ytv){ tYtStart(item, ytv); return; }
     tVideo.onloadedmetadata = function(){
       var fr = document.getElementById('theaterFrame');
       if (fr){
@@ -3673,6 +3726,7 @@ br.mbr{display:none}
     tLoad(tQueue.length ? tQueue[tQi] : item);
   }
   function closeTheater(){
+    tYtStop();
     if (theaterReturnFocus && theaterReturnFocus.focus) theaterReturnFocus.focus();
     theaterReturnFocus = null;
     tVideo.pause();
@@ -3761,6 +3815,7 @@ br.mbr{display:none}
   function tpToggle(){ if (tVideo.paused) tVideo.play().catch(function(){}); else tVideo.pause(); }
   tFrame.addEventListener('click', function(e){
     e.stopPropagation();
+    if (tFrame.classList.contains('yt')) return;   // YouTube's player owns its clicks
     if (e.target.closest('.tp-bar')) return;   // bar clicks never toggle playback
     tpToggle();
   });
@@ -3800,6 +3855,10 @@ br.mbr{display:none}
   document.addEventListener('keydown', function(e){
     if (!theater.classList.contains('open')) return;
     if (e.key === 'Escape') closeTheater();
+    else if (tFrame.classList.contains('yt')){
+      if (e.key === 'n' || e.key === 'N') tPlayIndex(tQi + 1);
+      else if (e.key === 'p' || e.key === 'P') tPlayIndex(tQi - 1);
+    }
     else if (e.key === ' ' || e.key === 'k'){ e.preventDefault(); tpToggle(); tpShowUi(); }
     else if (e.key === 'ArrowRight'){ tVideo.currentTime = Math.min((tVideo.duration || 0), tVideo.currentTime + 5); tpShowUi(); }
     else if (e.key === 'ArrowLeft'){ tVideo.currentTime = Math.max(0, tVideo.currentTime - 5); tpShowUi(); }
@@ -3813,6 +3872,7 @@ br.mbr{display:none}
     a.addEventListener('click', function(e){
       e.preventDefault();
       openTheater({mp4: a.dataset.mp4, poster: a.dataset.poster,
+                   cid: a.dataset.cid || tCid(a.getAttribute('href'), a.dataset.mp4),
                    kicker: a.dataset.kicker, title: a.dataset.title}, [], 0);
     });
   });
@@ -3827,8 +3887,9 @@ br.mbr{display:none}
     var img = card.querySelector('img');
     var m = img && img.src.match(/^(.*\/video\/[^\/]+)\/poster(?:-fill)?\.jpg/);
     var mp4 = card.dataset.mp4 || (m ? m[1] + '/master.mp4' : null);
-    if (!mp4) return null;
-    var it = {mp4: mp4, poster: card.dataset.poster || (img ? img.src : ''), id: card.getAttribute('href') || mp4};
+    var cid = tCid(card.getAttribute('href'), mp4);
+    if (!mp4 && !/^yt-/.test(cid || '')) return null;
+    var it = {mp4: mp4, cid: cid, poster: card.dataset.poster || (img ? img.src : ''), id: card.getAttribute('href') || mp4};
     if (card.classList.contains('card-wide')){
       var tag = card.querySelector('.chan-tag'), ttl = card.querySelector('.art-title');
       it.kicker = tag ? tag.textContent.trim() : '';

@@ -368,6 +368,9 @@ async function main() {
   // sitemap. Athletes are listed below, only when athlete pages were built.
   if (ENV !== "prod") urls.push("vote/", "communitystar/", "communitystar/rules/");
   let watchCount = 0;
+  // youtube-links.json: {contentId: [youtubeId, shape]} for every item with
+  // a YouTube copy. The on-page theater reads it to play those from YouTube.
+  const ytLinks = {};
 
   const HIDDEN = new Set(["ch-esports"]); // hidden from the web
   for (const ch of channels) {
@@ -395,6 +398,7 @@ async function main() {
         // uploadDate; the raw detail has none)
         const merged = { ...item, ...detail, publishedAt: item.publishedAt || detail.publishedAt };
         details.push(merged);
+        if (merged.youtubeId) ytLinks[merged.id] = [merged.youtubeId, merged.youtubeOrientation || "horizontal"];
         await mkdir(path.join(ROOT, "watch", merged.id), { recursive: true });
         await writeFile(path.join(ROOT, "watch", merged.id, "index.html"), watchPage(merged));
         urls.push(`watch/${merged.id}/`);
@@ -455,6 +459,8 @@ ${urls.map((u) => `  <url><loc>${ORIGIN}/${u}</loc></url>`).join("\n")}
   await writeFile(path.join(ROOT, "llms.txt"),
     `# NIL TV\n\n> NIL TV is a student athlete media network: fan-voted national competitions, original campus series, and campus channels run with athletic departments. Real Name. Real Game. Real TV.\n\n## Main pages\n\n- [Home](${ORIGIN}/): the network front page\n- [Competitions](${ORIGIN}/competitions/): national NIL competitions - NIL Singing Star Season 1 finalists and auditions\n- [NIL Star Season 1 recap](${ORIGIN}/nilstar/season-1/): the first season, Top 20, and champion Bella Calvanese\n- [Channels](${ORIGIN}/channels/): the campus channels of the NIL TV network\n- [Featured](${ORIGIN}/featured/): athlete-created content across the network\n- [About](${ORIGIN}/about/): mission, co-founders, roadmap, and how to work with NIL TV\n- [Contact](${ORIGIN}/contact/): general, brand, and athlete contact points\n`);
 
+  await writeFile(path.join(ROOT, "youtube-links.json"), JSON.stringify(ytLinks));
+
   // build.json: the deploy stamp. deploy.ps1 checks it on the live site after
   // every deploy and the Verify Deploy workflow checks it on a schedule, so a
   // prod that stops rebuilding (or ships the wrong commit) fails a check
@@ -470,7 +476,7 @@ ${urls.map((u) => `  <url><loc>${ORIGIN}/${u}</loc></url>`).join("\n")}
     channelPages: channels.length,
   }, null, 2) + "\n");
 
-  console.log(`generated (${ENV}): ${watchCount} watch pages, ${channels.length} channel pages, sitemap (${urls.length} urls), robots.txt, llms.txt, build.json`);
+  console.log(`generated (${ENV}): ${watchCount} watch pages, ${channels.length} channel pages, sitemap (${urls.length} urls), robots.txt, llms.txt, build.json, youtube-links.json (${Object.keys(ytLinks).length})`);
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });

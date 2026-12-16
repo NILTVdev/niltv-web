@@ -81,7 +81,7 @@ if (Test-Path $zip) { Remove-Item $zip -Force }
 # Shared page set. Prod additionally excludes vote/partners/hub (dev-only); athletes
 # ship to prod only as the published set (see the athlete step below).
 # concepts/ is an ignored scratch dir: dev ships it only when present.
-$pages = @("index.html","not-found.html","sitemap.xml","robots.txt","llms.txt","build.json","assets",
+$pages = @("index.html","not-found.html","sitemap.xml","robots.txt","llms.txt","build.json","youtube-links.json","assets",
            "channels","featured","about","watch","legal","nilstar","competitions",
            "payouts","contact","favicon.ico","athlete-signup","payments")
 

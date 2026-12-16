@@ -2809,21 +2809,72 @@ window.NILTV = (function () {
     return a;
   }
 
+  /* ── one copy of a video per page ──
+     The same video can sit under two ids: one Instagram post read by both
+     pipelines (tbtv-{code} and ig-{id}: same day, same length, same
+     caption), or the YouTube Short cut from a full episode. Two items count
+     as one video only then, or when they share a YouTube id. Look-alike
+     titles are not enough: series episodes share titles and even lengths
+     ("Guess The Song", the 70-second Guinness attempts) and are different
+     videos. */
+  var DUP_STOP = {};
+  ("the a an with w in to and of ft vs on for is at who wins my your our this that it i you we me be do does how what " +
+    "play plays playing duke nil tv niltv trueblue truebluetv tbtv day").split(" ").forEach(function (w) { DUP_STOP[w] = true; });
+  function dupWords(title) {
+    var t = String(title || "").toLowerCase().replace(/#[^\s#]+/g, " ").replace(/['\u2018\u2019`]/g, "");
+    var seen = {};
+    return (t.match(/[a-z0-9]+/g) || []).filter(function (w) {
+      if (DUP_STOP[w] || (w.length < 2 && !/[0-9]/.test(w)) || seen[w]) return false;
+      seen[w] = true;
+      return true;
+    });
+  }
+  function dupDocFreq(items) {
+    var df = {};
+    items.forEach(function (it) { dupWords(it.title).forEach(function (w) { df[w] = (df[w] || 0) + 1; }); });
+    return df;
+  }
+  function sameVideo(a, b, df) {
+    if (a.id === b.id) return true;
+    if (a.youtubeId && a.youtubeId === b.youtubeId) return true;
+    var wa = dupWords(a.title), wb = dupWords(b.title);
+    if (!wa.length || !wb.length) return false;
+    var inB = {};
+    wb.forEach(function (w) { inB[w] = true; });
+    var shared = wa.filter(function (w) { return inB[w]; });
+    var j = shared.length / (wa.length + wb.length - shared.length);
+    var rare = shared.filter(function (w) { return (df[w] || 0) <= 3; }).length;
+    if (a.duration == null || b.duration == null) return false;
+    var d = Math.abs(a.duration - b.duration);
+    var long = Math.max(a.duration, b.duration), short = Math.min(a.duration, b.duration);
+    // one post, both pipelines
+    var ta = Date.parse(a.publishedAt || ""), tb = Date.parse(b.publishedAt || "");
+    var sameDay = !isNaN(ta) && !isNaN(tb) && Math.abs(ta - tb) < 36e5 * 36;
+    if (sameDay && d <= 1 && j >= 0.9 && a.id.split("-")[0] !== b.id.split("-")[0]) return true;
+    // a YouTube Short and the episode it was cut from
+    return !!(a.youtubeId && b.youtubeId && short > 0 && long / short >= 3 && j >= 0.4 && rare >= 1);
+  }
+  // items in order, minus any that repeat something in kept or earlier in items
+  function dropDuplicates(items, kept, df) {
+    var out = [];
+    items.forEach(function (it) {
+      var dup = function (k) { return sameVideo(it, k, df); };
+      if (kept.some(dup) || out.some(dup)) return;
+      out.push(it);
+    });
+    return out;
+  }
+
   /* Two rows under the watch stage: wide episodes, then tall clips. This
-     channel first, then the network; same series leads. Anything already
-     on the page (this video, Up Next) is left out. Loads once the page is idle. */
+     channel first, then the network; same series leads. Nothing on the page
+     repeats (this video, Up Next, the other row). Loads once the page is idle. */
   var SHELF_CHANNELS = ["ch-niltv", "ch-truebluetv", "ch-chapelhilltv", "ch-dorecitytv", "ch-starkvilletv",
     "ch-collegestationtv", "ch-saltcitytv", "ch-redpacktv", "ch-goldendometv", "ch-goldsalemtv", "ch-brazostv"];
   var SHELF_MAX = 18;
 
-  function watchShelves(mount, detail, contentId) {
+  function watchShelves(mount, detail, contentId, onPage) {
     var wrap = el("div", "ws-shelves");
     mount.appendChild(wrap);
-    var skip = {};
-    skip[contentId] = true;
-    (detail.related || []).forEach(function (it) { skip[it.id] = true; });
-    var skipYt = {};
-    if (detail.youtubeId) skipYt[detail.youtubeId] = true;
     var series = seriesOf(detail.title);
     var channels = [detail.channelId].concat(SHELF_CHANNELS.filter(function (c) { return c !== detail.channelId; }));
 
@@ -2835,19 +2886,24 @@ window.NILTV = (function () {
         var pool = [];
         lists.forEach(function (l) {
           l.forEach(function (it) {
-            if (skip[it.id] || seen[it.id] || (it.youtubeId && skipYt[it.youtubeId])) return;
+            if (seen[it.id]) return;
             seen[it.id] = true;
-            if (it.youtubeId) skipYt[it.youtubeId] = true; // one copy of a video
             pool.push(it);
           });
         });
+        var df = dupDocFreq(pool.concat(onPage));
         pool = pool.map(function (it, i) {
           var w = (series && seriesOf(it.title) === series ? 2 : 0) + (it.channelId === detail.channelId ? 1 : 0);
           return { it: it, w: w, t: it.publishedAt || "", i: i };
         }).sort(function (a, b) { return b.w - a.w || b.t.localeCompare(a.t) || a.i - b.i; })
           .map(function (x) { return x.it; });
-        shelf("Recommended Videos", pool.filter(function (it) { return playedShape(it) === "horizontal"; }), "wide");
-        shelf("Recommended Clips", pool.filter(function (it) { return playedShape(it) !== "horizontal"; }), "tall");
+        // episodes claim first, so a Short of an episode is the copy dropped
+        var videos = dropDuplicates(pool.filter(function (it) { return playedShape(it) === "horizontal"; }), onPage, df)
+          .slice(0, SHELF_MAX);
+        var clips = dropDuplicates(pool.filter(function (it) { return playedShape(it) !== "horizontal"; }), onPage.concat(videos), df)
+          .slice(0, SHELF_MAX);
+        shelf("Recommended Videos", videos, "wide");
+        shelf("Recommended Clips", clips, "tall");
       });
     }
 
@@ -2966,6 +3022,8 @@ window.NILTV = (function () {
 
       // Up Next: same series first, then the same shape, then API order
       var related = (detail.related || []).slice();
+      var current = { id: contentId, title: detail.title, duration: detail.duration, youtubeId: detail.youtubeId };
+      related = dropDuplicates(related, [current], dupDocFreq(related.concat([current])));
       if (related.length) {
         var series = seriesOf(detail.title);
         related = related.map(function (it, i) {
@@ -2980,7 +3038,7 @@ window.NILTV = (function () {
         stage.appendChild(up);
       }
       mount.appendChild(stage);
-      watchShelves(mount, detail, contentId);
+      watchShelves(mount, detail, contentId, [current].concat(related));
     }).catch(function () {
       mount.innerHTML = "";
       var state = el("div", "watch-missing");
